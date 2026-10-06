@@ -1,0 +1,16 @@
+[project]
+name = "supportops-ai"
+version = "0.1.0"
+description = "Agentic technical-support platform for Syncora Systems"
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography>=50.0.2",
+    "pymysql>=1.2.3",
+    "python-dotenv>=1.2.4",
+    "sqlmodel>=0.0.48",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

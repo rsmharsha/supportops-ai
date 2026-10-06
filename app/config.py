@@ -1,0 +1,40 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+load_dotenv(PROJECT_ROOT / ".env")
+
+
+class ConfigError(Exception):
+    """Raised when a required setting is missing or points to something that does not exist."""
+
+
+def get_required_env(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise ConfigError(f"{name} is not set. Copy .env.example to .env and fill it in.")
+    return value
+
+
+def get_database_url() -> str:
+    database_url = get_required_env("DATABASE_URL")
+    # Aiven's Service URI starts with mysql://, which makes SQLAlchemy look for the MySQLdb driver instead of PyMySQL.
+    if not database_url.startswith("mysql+pymysql://"):
+        raise ConfigError("DATABASE_URL must start with mysql+pymysql:// (Aiven's Service URI starts with mysql://).")
+    # PyMySQL rejects Aiven's ssl-mode option. SSL is configured through DB_SSL_CA_PATH instead.
+    if "ssl-mode" in database_url:
+        raise ConfigError("Remove ?ssl-mode=REQUIRED from DATABASE_URL. SSL is set up through DB_SSL_CA_PATH.")
+    return database_url
+
+
+def get_ssl_ca_path() -> Path:
+    ca_path = Path(get_required_env("DB_SSL_CA_PATH"))
+    # Resolve relative paths from the project root so scripts work no matter where they are run from.
+    if not ca_path.is_absolute():
+        ca_path = PROJECT_ROOT / ca_path
+    if not ca_path.is_file():
+        raise ConfigError(f"CA certificate not found at {ca_path}. Download ca.pem from the Aiven console.")
+    return ca_path

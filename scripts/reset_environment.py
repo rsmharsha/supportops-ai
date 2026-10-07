@@ -9,6 +9,7 @@ from sqlmodel import Session, SQLModel
 import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
 from app.config import ConfigError
 from app.database.engine import get_engine
+from app.logging_setup import LOG_FILE
 from app.models.common import utc_now
 from simulations.seed_data import seed_database
 
@@ -35,6 +36,13 @@ def reset_environment(engine: Engine) -> None:
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         seed_database(session, utc_now())
+    clear_application_log()
+
+
+def clear_application_log() -> None:
+    # Old lines would describe data that no longer exists, so the log starts empty with the new seed data.
+    if LOG_FILE.exists():
+        LOG_FILE.write_text("", encoding="utf-8")
 
 
 def print_row_counts(engine: Engine) -> None:

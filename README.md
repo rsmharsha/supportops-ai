@@ -34,7 +34,11 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.reset_environment
    ```
-8. Run the tests:
+8. Run replenishment for a customer (101, 102 or 103) and read the result in `logs/application.log`:
+   ```bash
+   uv run python -m scripts.run_replenishment 101
+   ```
+9. Run the tests:
    ```bash
    uv run pytest
    ```

@@ -2,5 +2,5 @@ from datetime import UTC, datetime
 
 
 def utc_now() -> datetime:
-    """Current UTC time without tzinfo, because MySQL DATETIME columns do not store a time zone."""
-    return datetime.now(UTC).replace(tzinfo=None)
+    """Current time as an aware UTC datetime. SQLModel rejects naive datetimes for datetime fields."""
+    return datetime.now(UTC)

@@ -30,6 +30,14 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.create_tables
    ```
+7. Reset the lab database to healthy seed data (drops every table first, and only runs against `supportops_lab`):
+   ```bash
+   uv run python -m scripts.reset_environment
+   ```
+8. Run the tests:
+   ```bash
+   uv run pytest
+   ```
 
 ## Status
 

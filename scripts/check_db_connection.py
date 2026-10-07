@@ -4,17 +4,15 @@ import ssl
 import sys
 
 from sqlalchemy.exc import ArgumentError, OperationalError
-from sqlmodel import create_engine, text
+from sqlmodel import text
 
-from app.config import ConfigError, get_database_url, get_ssl_ca_path
+from app.config import ConfigError
+from app.database.engine import get_engine
 
 
 def main() -> int:
     try:
-        engine = create_engine(
-            get_database_url(),
-            connect_args={"ssl": {"ca": str(get_ssl_ca_path())}},
-        )
+        engine = get_engine()
     except ConfigError as error:
         print(f"Config problem: {error}")
         return 1

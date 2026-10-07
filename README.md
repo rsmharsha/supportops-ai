@@ -21,12 +21,16 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    uv sync
    ```
 3. In the Aiven console, create a database called `supportops_lab` and download the CA certificate to `certs/ca.pem`.
-4. Copy `.env.example` to `.env` and fill in `DATABASE_URL`.
+4. Copy `.env.example` to `.env` and fill in `DATABASE_URL`. Aiven's Service URI needs two changes: start it with `mysql+pymysql://` instead of `mysql://`, and remove `?ssl-mode=REQUIRED`.
 5. Check the database connection:
    ```bash
    uv run python -m scripts.check_db_connection
    ```
+6. Create the tables:
+   ```bash
+   uv run python -m scripts.create_tables
+   ```
 
 ## Status
 
-Work in progress. See `PROGRESS.md` for the milestone checklist.
+Work in progress.

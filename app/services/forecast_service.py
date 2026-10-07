@@ -20,3 +20,12 @@ def get_forecast(
         DemandForecast.forecast_period == forecast_period,
     )
     return session.exec(statement).one_or_none()
+
+
+def list_forecasts(session: Session, customer_id: int, forecast_period: date) -> list[DemandForecast]:
+    statement = (
+        select(DemandForecast)
+        .where(DemandForecast.customer_id == customer_id, DemandForecast.forecast_period == forecast_period)
+        .order_by(DemandForecast.product_id, DemandForecast.warehouse_id)
+    )
+    return list(session.exec(statement).all())

@@ -38,7 +38,11 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.run_replenishment 101
    ```
-9. Run the tests:
+9. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+   ```bash
+   uv run uvicorn app.main:app --reload
+   ```
+10. Run the tests:
    ```bash
    uv run pytest
    ```

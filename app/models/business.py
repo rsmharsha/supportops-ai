@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import String, UniqueConstraint
+from sqlalchemy import Enum, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from app.models.common import utc_now
@@ -51,7 +51,9 @@ class Product(SQLModel, table=True):
     customer_id: int = Field(foreign_key="customers.customer_id", index=True)
     part_number: str = Field(max_length=50)
     description: str = Field(max_length=255)
-    status: ProductStatus = Field(default=ProductStatus.ACTIVE, sa_type=String(20))
+    status: ProductStatus = Field(
+        default=ProductStatus.ACTIVE, sa_type=Enum(ProductStatus, native_enum=False, length=20)
+    )
 
 
 class Supplier(SQLModel, table=True):
@@ -136,6 +138,8 @@ class ReplenishmentRecommendation(SQLModel, table=True):
     stock_qty: int
     safety_stock_qty: int
     recommended_qty: int
-    reason_code: ReasonCode = Field(sa_type=String(30))
-    status: RecommendationStatus = Field(default=RecommendationStatus.GENERATED, sa_type=String(20))
+    reason_code: ReasonCode = Field(sa_type=Enum(ReasonCode, native_enum=False, length=30))
+    status: RecommendationStatus = Field(
+        default=RecommendationStatus.GENERATED, sa_type=Enum(RecommendationStatus, native_enum=False, length=20)
+    )
     created_at: datetime = Field(default_factory=utc_now)

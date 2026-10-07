@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import String, UniqueConstraint
+from sqlalchemy import Enum, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from app.models.common import utc_now
@@ -65,13 +65,13 @@ class ConfigurationChange(SQLModel, table=True):
 
     change_id: int | None = Field(default=None, primary_key=True)
     customer_id: int = Field(foreign_key="customers.customer_id", index=True)
-    entity_type: EntityType = Field(sa_type=String(30))
+    entity_type: EntityType = Field(sa_type=Enum(EntityType, native_enum=False, length=30))
     # Primary key of the changed row in the table named by entity_type, e.g. a product_supplier_id.
     entity_id: int
     field_name: str = Field(max_length=64)
     # Stored as text so one table can record changes to any column type.
     old_value: str | None = Field(default=None, max_length=255)
     new_value: str | None = Field(default=None, max_length=255)
-    change_source: ChangeSource = Field(sa_type=String(20))
+    change_source: ChangeSource = Field(sa_type=Enum(ChangeSource, native_enum=False, length=20))
     changed_by: str = Field(max_length=100)
     changed_at: datetime = Field(default_factory=utc_now)

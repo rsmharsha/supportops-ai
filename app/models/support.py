@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, String, Text
+from sqlalchemy import JSON, Enum, Text
 from sqlmodel import Field, SQLModel
 
 from app.models.common import utc_now
@@ -60,7 +60,7 @@ class Deployment(SQLModel, table=True):
     environment: str = Field(max_length=20)
     deployed_at: datetime
     deployed_by: str = Field(max_length=100)
-    status: DeploymentStatus = Field(sa_type=String(20))
+    status: DeploymentStatus = Field(sa_type=Enum(DeploymentStatus, native_enum=False, length=20))
     change_summary: str = Field(max_length=255)
 
 
@@ -73,7 +73,7 @@ class SupportTicket(SQLModel, table=True):
     customer_id: int = Field(foreign_key="customers.customer_id", index=True)
     subject: str = Field(max_length=200)
     description: str = Field(sa_type=Text)
-    status: TicketStatus = Field(default=TicketStatus.OPEN, sa_type=String(20))
+    status: TicketStatus = Field(default=TicketStatus.OPEN, sa_type=Enum(TicketStatus, native_enum=False, length=20))
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now, sa_column_kwargs={"onupdate": utc_now})
 
@@ -85,7 +85,9 @@ class Incident(SQLModel, table=True):
     incident_number: str = Field(max_length=20, unique=True)
     ticket_id: str = Field(foreign_key="support_tickets.ticket_id", max_length=20)
     customer_id: int = Field(foreign_key="customers.customer_id", index=True)
-    status: IncidentStatus = Field(default=IncidentStatus.INVESTIGATING, sa_type=String(30))
+    status: IncidentStatus = Field(
+        default=IncidentStatus.INVESTIGATING, sa_type=Enum(IncidentStatus, native_enum=False, length=30)
+    )
     category: str | None = Field(default=None, max_length=50)
     severity: str | None = Field(default=None, max_length=20)
     affected_service: str | None = Field(default=None, max_length=100)
@@ -116,17 +118,21 @@ class IncidentAction(SQLModel, table=True):
 
     action_id: int | None = Field(default=None, primary_key=True)
     incident_id: int = Field(foreign_key="incidents.incident_id")
-    action_type: ActionType = Field(sa_type=String(20))
+    action_type: ActionType = Field(sa_type=Enum(ActionType, native_enum=False, length=20))
     description: str = Field(sa_type=Text)
     parameters: dict = Field(default_factory=dict, sa_type=JSON)
     # Empty for VALIDATION actions, which change nothing.
     risk_level: str | None = Field(default=None, max_length=20)
     verification_plan: list[str] = Field(default_factory=list, sa_type=JSON)
-    approval_status: ApprovalStatus = Field(default=ApprovalStatus.PENDING, sa_type=String(20))
+    approval_status: ApprovalStatus = Field(
+        default=ApprovalStatus.PENDING, sa_type=Enum(ApprovalStatus, native_enum=False, length=20)
+    )
     decided_by: str | None = Field(default=None, max_length=100)
     decided_at: datetime | None = None
     decision_note: str | None = Field(default=None, sa_type=Text)
-    execution_status: ExecutionStatus = Field(default=ExecutionStatus.NOT_STARTED, sa_type=String(20))
+    execution_status: ExecutionStatus = Field(
+        default=ExecutionStatus.NOT_STARTED, sa_type=Enum(ExecutionStatus, native_enum=False, length=20)
+    )
     execution_result: str | None = Field(default=None, sa_type=Text)
     executed_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)

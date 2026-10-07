@@ -113,6 +113,24 @@ def delete_generated_recommendations(
     session.exec(statement)
 
 
+def list_recommendations(
+    session: Session,
+    customer_id: int,
+    product_id: int | None = None,
+    warehouse_id: int | None = None,
+    status: RecommendationStatus | None = None,
+) -> list[ReplenishmentRecommendation]:
+    statement = select(ReplenishmentRecommendation).where(ReplenishmentRecommendation.customer_id == customer_id)
+    if product_id is not None:
+        statement = statement.where(ReplenishmentRecommendation.product_id == product_id)
+    if warehouse_id is not None:
+        statement = statement.where(ReplenishmentRecommendation.warehouse_id == warehouse_id)
+    if status is not None:
+        statement = statement.where(ReplenishmentRecommendation.status == status)
+    statement = statement.order_by(ReplenishmentRecommendation.product_id, ReplenishmentRecommendation.warehouse_id)
+    return list(session.exec(statement).all())
+
+
 def get_rules_in_scope(
     session: Session, customer_id: int, product_id: int | None, warehouse_id: int | None
 ) -> list[ReplenishmentRule]:

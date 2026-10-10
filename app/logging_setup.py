@@ -9,21 +9,24 @@ LOG_FILE = PROJECT_ROOT / "logs" / "application.log"
 PRODUCT_LOGGER_NAME = "syncora"
 
 
-def configure_logging(log_file: Path = LOG_FILE) -> None:
-    """Send product service log lines to the application log. Calling it again does nothing."""
-    product_logger = logging.getLogger(PRODUCT_LOGGER_NAME)
-    if product_logger.handlers:
-        return
-
+def build_file_handler(log_file: Path) -> logging.FileHandler:
+    """A handler that writes lines in the application log format, so tests can produce a real-looking log."""
     log_file.parent.mkdir(exist_ok=True)
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     # UTC, so log times line up with the UTC timestamps stored in MySQL.
     formatter.converter = time.gmtime
     file_handler = logging.FileHandler(log_file, encoding="utf-8")
     file_handler.setFormatter(formatter)
-
     logging.addLevelName(logging.WARNING, "WARN")
-    product_logger.addHandler(file_handler)
+    return file_handler
+
+
+def configure_logging(log_file: Path = LOG_FILE) -> None:
+    """Send product service log lines to the application log. Calling it again does nothing."""
+    product_logger = logging.getLogger(PRODUCT_LOGGER_NAME)
+    if product_logger.handlers:
+        return
+    product_logger.addHandler(build_file_handler(log_file))
     product_logger.setLevel(logging.INFO)
 
 

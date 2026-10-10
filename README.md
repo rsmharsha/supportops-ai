@@ -38,11 +38,15 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.run_replenishment 101
    ```
-9. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+9. Play Scenario 01 (resets the database, then breaks replenishment for BRK-102 and opens ticket TKT-1001):
+   ```bash
+   uv run python -m simulations.scenario_01_supplier_inactive
+   ```
+10. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-10. Run the tests:
+11. Run the tests:
    ```bash
    uv run pytest
    ```

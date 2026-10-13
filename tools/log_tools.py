@@ -86,6 +86,46 @@ def search_logs(
     return matches[-limit:]
 
 
+class WarehouseLogStatus(BaseModel):
+    warehouse_id: int
+    currently_skipped: bool
+    latest_code: str
+    latest_time: datetime
+    latest_run_id: str | None
+    suppliers: str | None
+    last_generated_at: datetime | None
+
+
+def summarize_product_skips(customer_id: int, product_id: int, log_file: Path = LOG_FILE) -> list[WarehouseLogStatus]:
+    """The latest log line for a product at every warehouse it appears at, and whether it is skipped there now.
+
+    Computed in plain Python, so the list of affected warehouses is always complete.
+    """
+    latest_by_warehouse: dict[int, LogEntry] = {}
+    last_generated_by_warehouse: dict[int, datetime] = {}
+    for entry in read_customer_entries(customer_id, log_file):
+        if entry.fields.get("product") != str(product_id) or "warehouse" not in entry.fields:
+            continue
+        warehouse_id = int(entry.fields["warehouse"])
+        # Lines are in time order, so the last one seen per warehouse is the latest.
+        latest_by_warehouse[warehouse_id] = entry
+        if entry.code == "RECOMMENDATION_GENERATED":
+            last_generated_by_warehouse[warehouse_id] = entry.timestamp
+
+    return [
+        WarehouseLogStatus(
+            warehouse_id=warehouse_id,
+            currently_skipped=entry.level == "WARN",
+            latest_code=entry.code,
+            latest_time=entry.timestamp,
+            latest_run_id=entry.run_id,
+            suppliers=entry.fields.get("supplier"),
+            last_generated_at=last_generated_by_warehouse.get(warehouse_id),
+        )
+        for warehouse_id, entry in sorted(latest_by_warehouse.items())
+    ]
+
+
 def get_run_log(customer_id: int, run_id: str, log_file: Path = LOG_FILE) -> list[LogEntry]:
     """Every log line of one replenishment run, in order, from RUN_STARTED to RUN_COMPLETED."""
     return [entry for entry in read_customer_entries(customer_id, log_file) if entry.run_id == run_id]

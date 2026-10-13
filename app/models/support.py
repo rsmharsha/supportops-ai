@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from sqlalchemy import JSON, Enum, Text
 from sqlmodel import Field, SQLModel
@@ -45,6 +46,10 @@ class ExecutionStatus(StrEnum):
     NOT_STARTED = "NOT_STARTED"
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
+
+
+# The Syncora services that appear in deployments.service_name. Agents must use exactly these names.
+ServiceName = Literal["ReplenishmentService", "InventoryService"]
 
 
 class Deployment(SQLModel, table=True):

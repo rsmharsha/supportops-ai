@@ -1,0 +1,102 @@
+"""The SDK tool wrappers, called the way the Agents SDK calls them. No LLM is involved."""
+
+import asyncio
+import json
+
+from agents.tool_context import ToolContext
+
+from support_agents import agent_tools
+from support_agents.agent_tools import (
+    GENERIC_TOOL_FAILURE,
+    find_product,
+    get_replenishment_snapshot,
+    get_supplier_mappings,
+    list_deployments,
+    search_logs,
+)
+from support_agents.common import InvestigationContext
+
+ALL_TOOLS = [
+    agent_tools.find_product,
+    agent_tools.find_warehouse,
+    agent_tools.get_replenishment_snapshot,
+    agent_tools.get_demand_history,
+    agent_tools.search_logs,
+    agent_tools.summarize_product_skips,
+    agent_tools.get_run_log,
+    agent_tools.get_supplier_mappings,
+    agent_tools.get_configuration_changes,
+    agent_tools.get_customer_settings,
+    agent_tools.list_deployments,
+    agent_tools.search_knowledge,
+]
+
+
+def call_tool(tool, context: InvestigationContext, **arguments) -> str:
+    arguments_json = json.dumps(arguments)
+    tool_context = ToolContext(
+        context=context, tool_name=tool.name, tool_call_id="test-call", tool_arguments=arguments_json
+    )
+    return asyncio.run(tool.on_invoke_tool(tool_context, arguments_json))
+
+
+def make_context(incident, customer_id: int = 101) -> InvestigationContext:
+    return InvestigationContext(customer_id=customer_id, engine=incident.engine, log_file=incident.log_file)
+
+
+def test_no_tool_lets_the_model_choose_a_customer():
+    for tool in ALL_TOOLS:
+        assert "customer_id" not in tool.params_json_schema["properties"], tool.name
+
+
+def test_log_code_is_limited_to_real_codes():
+    # A free-text code let the model send the string "null", which matched nothing.
+    schema_text = json.dumps(search_logs.params_json_schema)
+    assert "NO_ELIGIBLE_SUPPLIER" in schema_text and "RECOMMENDATION_GENERATED" in schema_text
+    assert '"type": "null"' in schema_text
+
+
+def test_tools_return_json_for_the_context_customer(incident):
+    product = json.loads(call_tool(find_product, make_context(incident), part_number="BRK-102"))
+    assert product["product_id"] == 501
+
+    snapshot = json.loads(call_tool(get_replenishment_snapshot, make_context(incident), product_id=501, warehouse_id=1))
+    assert (snapshot["stock_qty"], snapshot["expected_recommended_qty"], snapshot["recommendations"]) == (20, 70, [])
+
+
+def test_the_same_call_for_another_customer_finds_nothing(incident):
+    result = call_tool(find_product, make_context(incident, customer_id=102), part_number="BRK-102")
+    assert result == "No product with part number BRK-102 for customer 102"
+
+
+def test_tool_error_message_reaches_the_model(incident):
+    result = call_tool(get_supplier_mappings, make_context(incident), product_id=601)
+    assert result == "Product 601 not found for customer 101"
+
+
+def test_other_errors_are_hidden_from_the_model(incident, monkeypatch):
+    def broken_lookup(*args, **kwargs):
+        raise RuntimeError("connection to db-host:3306 refused")
+
+    monkeypatch.setattr(agent_tools.database_tools, "find_product", broken_lookup)
+    assert call_tool(find_product, make_context(incident), part_number="BRK-102") == GENERIC_TOOL_FAILURE
+
+
+def test_search_logs_reads_the_context_log_file(incident):
+    result = call_tool(
+        search_logs,
+        make_context(incident),
+        code="NO_ELIGIBLE_SUPPLIER",
+        product_id=501,
+        warehouse_id=None,
+        level=None,
+        since=None,
+        limit=50,
+    )
+    assert {line["fields"]["warehouse"] for line in json.loads(result)} == {"1", "2"}
+
+
+def test_deployments_stay_platform_wide(incident):
+    result = json.loads(call_tool(list_deployments, make_context(incident), service_name=None, since=None))
+    assert result["scope"] == "platform-wide"
+    assert result["requested_for_customer_id"] == 101

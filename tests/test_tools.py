@@ -1,54 +1,18 @@
-"""Investigation tools against Scenario 01, played on in-memory SQLite with the log written to a temporary file."""
+"""Investigation tools against Scenario 01 (the `incident` fixture in conftest.py)."""
 
-import logging
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from sqlmodel import Session, SQLModel, create_engine
 
-import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
-from app.logging_setup import PRODUCT_LOGGER_NAME, build_file_handler
 from app.models.common import utc_now
 from app.models.configuration import EntityType
 from app.services import replenishment_service
-from simulations.scenario_01_supplier_inactive import ScenarioTimeline, play_scenario
-from simulations.seed_data import seed_database
 from tools import database_tools
 from tools.common import ToolError
 from tools.configuration_tools import get_configuration_changes, get_customer_settings, get_supplier_mappings
 from tools.database_tools import find_product, find_warehouse, get_demand_history, get_replenishment_snapshot
 from tools.deployment_tools import list_deployments
-from tools.log_tools import get_run_log, parse_log_line, search_logs
-
-
-@dataclass
-class Incident:
-    session: Session
-    log_file: Path
-    timeline: ScenarioTimeline
-
-
-@pytest.fixture
-def incident(tmp_path):
-    log_file = tmp_path / "application.log"
-    product_logger = logging.getLogger(PRODUCT_LOGGER_NAME)
-    file_handler = build_file_handler(log_file)
-    previous_level = product_logger.level
-    product_logger.addHandler(file_handler)
-    product_logger.setLevel(logging.INFO)
-
-    engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        seed_database(session, utc_now())
-        timeline = play_scenario(session, pause_seconds=0)
-        yield Incident(session=session, log_file=log_file, timeline=timeline)
-
-    product_logger.removeHandler(file_handler)
-    file_handler.close()
-    product_logger.setLevel(previous_level)
+from tools.log_tools import get_run_log, parse_log_line, search_logs, summarize_product_skips
 
 
 def test_parse_log_line_reads_fields_and_quoted_message():
@@ -90,6 +54,23 @@ def test_search_logs_since_is_utc(incident):
     assert search_logs(101, since=in_the_future, log_file=incident.log_file) == []
     # A naive datetime is read as UTC, so it gives the same answer as the aware one.
     assert search_logs(101, since=in_the_future.replace(tzinfo=None), log_file=incident.log_file) == []
+
+
+def test_summarize_product_skips_lists_every_skipped_warehouse(incident):
+    statuses = summarize_product_skips(101, 501, log_file=incident.log_file)
+
+    assert [(status.warehouse_id, status.currently_skipped, status.latest_code) for status in statuses] == [
+        (1, True, "NO_ELIGIBLE_SUPPLIER"),
+        (2, True, "NO_ELIGIBLE_SUPPLIER"),
+    ]
+    assert statuses[0].suppliers == "8001"
+    # Bengaluru had a recommendation in the healthy run; Pune had enough stock, so never one.
+    assert statuses[0].last_generated_at is not None
+    assert statuses[1].last_generated_at is None
+
+
+def test_summarize_product_skips_stays_within_the_customer(incident):
+    assert summarize_product_skips(102, 501, log_file=incident.log_file) == []
 
 
 def test_get_run_log_returns_the_whole_healthy_run(incident):

@@ -48,6 +48,11 @@ def get_embedding_model() -> str:
     return get_required_env("OPENAI_EMBEDDING_MODEL")
 
 
+def get_agent_model() -> str:
+    """The chat model every agent uses. The Agents SDK reads OPENAI_API_KEY from the environment itself."""
+    return get_required_env("OPENAI_MODEL")
+
+
 def get_pinecone_api_key() -> str:
     return get_required_env("PINECONE_API_KEY")
 

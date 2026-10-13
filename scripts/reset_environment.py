@@ -2,6 +2,7 @@
 
 import sys
 
+from pinecone.exceptions import PineconeException
 from sqlalchemy import Engine, MetaData, func, select
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel
@@ -9,6 +10,12 @@ from sqlmodel import Session, SQLModel
 import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
 from app.config import ConfigError
 from app.database.engine import get_engine
+from app.knowledge_store import (
+    RESOLVED_INCIDENTS_NAMESPACE,
+    clear_namespace,
+    get_knowledge_index,
+    knowledge_index_exists,
+)
 from app.logging_setup import LOG_FILE
 from app.models.common import utc_now
 from simulations.seed_data import seed_database
@@ -27,7 +34,8 @@ def drop_all_tables(engine: Engine) -> None:
     existing_tables.drop_all(engine)
 
 
-def reset_environment(engine: Engine) -> None:
+def reset_environment(engine: Engine) -> str:
+    """Reset MySQL, the log and the resolved incidents in Pinecone. Returns what happened to Pinecone."""
     if engine.url.database != LAB_DATABASE_NAME:
         raise UnsafeResetError(
             f"Refusing to reset database '{engine.url.database}'. Reset only runs against '{LAB_DATABASE_NAME}'."
@@ -37,12 +45,25 @@ def reset_environment(engine: Engine) -> None:
     with Session(engine) as session:
         seed_database(session, utc_now())
     clear_application_log()
+    return clear_resolved_incidents()
 
 
 def clear_application_log() -> None:
     # Old lines would describe data that no longer exists, so the log starts empty with the new seed data.
     if LOG_FILE.exists():
         LOG_FILE.write_text("", encoding="utf-8")
+
+
+def clear_resolved_incidents() -> str:
+    # Otherwise a new Scenario 01 run would find the INC-1001 resolved in a previous demo.
+    try:
+        if not knowledge_index_exists():
+            return "skipped, the knowledge index does not exist yet"
+        clear_namespace(get_knowledge_index(), RESOLVED_INCIDENTS_NAMESPACE)
+    except ConfigError:
+        # Without Pinecone settings nothing can have been written there, so there is nothing to clear.
+        return "skipped, Pinecone is not configured in .env"
+    return "cleared"
 
 
 def print_row_counts(engine: Engine) -> None:
@@ -60,7 +81,7 @@ def main() -> int:
         return 1
 
     try:
-        reset_environment(engine)
+        pinecone_status = reset_environment(engine)
         print_row_counts(engine)
     except UnsafeResetError as error:
         print(error)
@@ -68,9 +89,13 @@ def main() -> int:
     except OperationalError as error:
         print(f"Database error: {error.orig}")
         return 1
+    except PineconeException as error:
+        print(f"Pinecone error while clearing resolved incidents: {error}")
+        return 1
     finally:
         engine.dispose()
 
+    print(f"Pinecone '{RESOLVED_INCIDENTS_NAMESPACE}' namespace: {pinecone_status}")
     print("Reset complete")
     return 0
 

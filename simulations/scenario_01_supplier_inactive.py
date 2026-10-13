@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from pinecone.exceptions import PineconeException
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
@@ -208,6 +209,9 @@ def main() -> int:
         return 1
     except OperationalError as error:
         print(f"Database error: {error.orig}")
+        return 1
+    except PineconeException as error:
+        print(f"Pinecone error while clearing resolved incidents: {error}")
         return 1
     finally:
         engine.dispose()

@@ -38,15 +38,19 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.run_replenishment 101
    ```
-9. Play Scenario 01 (resets the database, then breaks replenishment for BRK-102 and opens ticket TKT-1001):
+9. Build the knowledge base in Pinecone (needs the OpenAI and Pinecone settings in `.env`; creates the index if it does not exist):
+   ```bash
+   uv run python -m scripts.index_knowledge
+   ```
+10. Play Scenario 01 (resets the database, then breaks replenishment for BRK-102 and opens ticket TKT-1001):
    ```bash
    uv run python -m simulations.scenario_01_supplier_inactive
    ```
-10. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+11. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-11. Run the tests:
+12. Run the tests:
    ```bash
    uv run pytest
    ```

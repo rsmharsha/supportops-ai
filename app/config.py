@@ -38,3 +38,19 @@ def get_ssl_ca_path() -> Path:
     if not ca_path.is_file():
         raise ConfigError(f"CA certificate not found at {ca_path}. Download ca.pem from the Aiven console.")
     return ca_path
+
+
+def get_openai_api_key() -> str:
+    return get_required_env("OPENAI_API_KEY")
+
+
+def get_embedding_model() -> str:
+    return get_required_env("OPENAI_EMBEDDING_MODEL")
+
+
+def get_pinecone_api_key() -> str:
+    return get_required_env("PINECONE_API_KEY")
+
+
+def get_pinecone_index_name() -> str:
+    return get_required_env("PINECONE_INDEX_NAME")

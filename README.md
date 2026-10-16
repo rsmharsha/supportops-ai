@@ -46,11 +46,15 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m simulations.scenario_01_supplier_inactive
    ```
-11. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+11. Investigate the ticket with the SupportOps AI agents (needs `OPENAI_MODEL` in `.env`; costs a few cents):
+   ```bash
+   uv run python -m scripts.investigate_ticket --ticket TKT-1001
+   ```
+12. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-12. Run the tests:
+13. Run the tests:
    ```bash
    uv run pytest
    ```

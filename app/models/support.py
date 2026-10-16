@@ -28,6 +28,8 @@ class IncidentStatus(StrEnum):
     RESOLVED = "RESOLVED"
     REOPENED = "REOPENED"
     REJECTED = "REJECTED"
+    # Triage or the RCA failed. Kept as a record; not active, so the ticket can be investigated again.
+    INVESTIGATION_FAILED = "INVESTIGATION_FAILED"
 
 
 class ActionType(StrEnum):

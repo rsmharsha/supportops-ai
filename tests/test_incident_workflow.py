@@ -13,6 +13,7 @@ from app.models.support import (
     SupportTicket,
     TicketStatus,
 )
+from app.knowledge_store import make_incident_uid
 from support_agents import rca_agent
 from support_agents.rca_agent import SupportingEvidence
 from support_agents.remediation_agent import ReactivateSupplierParameters
@@ -300,3 +301,35 @@ def test_a_failing_remediation_agent_fails_the_investigation(incident, fake_agen
     fake_agents["outputs"]["remediation"] = MaxTurnsExceeded("too many turns")
     with pytest.raises(InvestigationFailedError, match="remediation_agent failed"):
         investigate(incident)
+
+
+def test_agents_know_which_incident_they_are_investigating(incident, fake_agents):
+    state = investigate(incident)
+    knowledge_context = fake_agents["calls"]["knowledge"][0]
+    assert knowledge_context.incident_uid == make_incident_uid("INC-1001", state.incident.created_at)
+
+
+def test_confirmation_is_required_when_the_history_shows_a_customer_change(incident, fake_agents):
+    # Live, the agents once missed that the import was the customer's own. The change history decides, not them.
+    rca = make_rca([(501, 1, True), (501, 2, False)])
+    rca.caused_by_customer_change = False
+    fake_agents["outputs"]["rca"] = rca
+    fake_agents["outputs"]["remediation"] = make_proposal(requires_customer_confirmation=False)
+
+    investigate(incident)
+
+    with Session(incident.engine) as session:
+        assert session.exec(select(IncidentAction)).one().requires_customer_confirmation is True
+    details = get_remediation_evidence(incident.engine).details
+    assert (details["customer_change_in_history"], details["confirmation_forced_by_check"]) == (True, True)
+    assert details["customer_confirmation_question"].startswith("Was removing")
+
+
+def test_a_forced_confirmation_gets_a_standard_question(incident, fake_agents):
+    fake_agents["outputs"]["remediation"] = make_proposal(
+        requires_customer_confirmation=False, customer_confirmation_question=None
+    )
+    investigate(incident)
+    question = get_remediation_evidence(incident.engine).details["customer_confirmation_question"]
+    assert question == "Was the configuration change that deactivated this supplier mapping unintended?"
+

@@ -36,6 +36,7 @@ from app.services.replenishment_service import (
 from tools.common import ToolError
 from tools.log_tools import get_run_log
 from tools.remediation_tools import RemediationResult, reactivate_supplier_mapping
+from workflow.resolution_workflow import ResolutionOutcome, resolve_incident
 
 
 class DecisionError(Exception):
@@ -65,6 +66,7 @@ class DecisionOutcome:
     final_status: IncidentStatus
     remediation_result: RemediationResult | None = None
     validation: ValidationResult | None = None
+    resolution: ResolutionOutcome | None = None
 
 
 def decide_action(
@@ -77,7 +79,11 @@ def decide_action(
     customer_confirmation_note: str | None = None,
     log_file: Path = LOG_FILE,
 ) -> DecisionOutcome:
-    """Record a human decision on the pending fix. Approving also applies the fix and validates it."""
+    """Record a human decision on the pending fix.
+
+    Approving also applies the fix and validates it. A passed validation then writes the customer reply, resolves
+    the incident and indexes it.
+    """
     with Session(engine, expire_on_commit=False) as session:
         incident = load_incident(session, incident_number)
         action = load_pending_action(session, incident)
@@ -103,13 +109,16 @@ def decide_action(
 
         validation = validate_fix(session, incident, run_id, log_file)
         record_validation(session, incident, validation)
-        return DecisionOutcome(
-            incident_number,
-            approved=True,
-            final_status=incident.status,
-            remediation_result=remediation_result,
-            validation=validation,
-        )
+
+    resolution = resolve_incident(engine, incident_number, log_file) if validation.passed else None
+    return DecisionOutcome(
+        incident_number,
+        approved=True,
+        final_status=resolution.final_status if resolution else incident.status,
+        remediation_result=remediation_result,
+        validation=validation,
+        resolution=resolution,
+    )
 
 
 def load_incident(session: Session, incident_number: str) -> Incident:

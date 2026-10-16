@@ -12,6 +12,7 @@ from app.config import ConfigError
 from app.database.engine import get_engine
 from app.logging_setup import configure_logging
 from workflow.remediation_workflow import DecisionError, DecisionOutcome, decide_action
+from scripts.resolve_incident import print_resolution
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,6 +40,9 @@ def print_outcome(outcome: DecisionOutcome) -> None:
         for check in outcome.validation.checks:
             mark = "ok  " if check.passed else "FAIL"
             print(f"  {mark} product {check.product_id} at warehouse {check.warehouse_id}: {check.message}")
+    if outcome.resolution is not None:
+        print()
+        print_resolution(outcome.resolution)
 
 
 def main() -> int:

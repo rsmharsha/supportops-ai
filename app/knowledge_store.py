@@ -1,6 +1,7 @@
 """Shared access to OpenAI embeddings and the Pinecone knowledge index."""
 
 import time
+from datetime import datetime
 from functools import lru_cache
 
 from openai import OpenAI
@@ -16,6 +17,15 @@ INDEX_READY_TIMEOUT_SECONDS = 120
 
 class VectorCountTimeoutError(Exception):
     """Raised when uploaded vectors do not show up in the index in time."""
+
+
+def compact_utc(moment: datetime) -> str:
+    return f"{moment:%Y%m%dT%H%M%SZ}"
+
+
+def make_incident_uid(incident_number: str, created_at: datetime) -> str:
+    """Unique per incident row. Incident numbers repeat after a reset, so the creation time tells them apart."""
+    return f"{incident_number}-{compact_utc(created_at)}"
 
 
 @lru_cache
@@ -81,4 +91,15 @@ def wait_for_vector_count(
                 f"Namespace '{namespace}' has {current_count} vectors after {timeout_seconds}s, "
                 f"expected {expected_count}."
             )
+        time.sleep(poll_seconds)
+
+
+def wait_until_vector_exists(
+    index: Index, namespace: str, vector_id: str, timeout_seconds: float = 60, poll_seconds: float = 2
+) -> None:
+    """Wait until a freshly uploaded vector can be fetched, so a search right after indexing finds it."""
+    deadline = time.monotonic() + timeout_seconds
+    while vector_id not in index.fetch(ids=[vector_id], namespace=namespace).vectors:
+        if time.monotonic() >= deadline:
+            raise VectorCountTimeoutError(f"Vector {vector_id} not found in '{namespace}' after {timeout_seconds}s")
         time.sleep(poll_seconds)

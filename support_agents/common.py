@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from agents import Agent, Runner
+from agents import Agent, AgentsException, Runner
+from openai import OpenAIError
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlmodel import Session
@@ -13,6 +14,8 @@ from app.models.configuration import CustomerSettings
 
 # Enough for a careful investigation, low enough that a confused agent cannot loop through tool calls.
 MAX_TURNS = 10
+# Errors an agent run can end with. Anything else is a bug in our own code and should not be hidden.
+AGENT_ERRORS = (AgentsException, OpenAIError)
 
 
 @dataclass
@@ -22,6 +25,8 @@ class InvestigationContext:
     customer_id: int
     engine: Engine
     log_file: Path = LOG_FILE
+    # The incident being investigated, so knowledge search never returns the incident to itself.
+    incident_uid: str | None = None
 
 
 def get_customer_timezone(engine: Engine, customer_id: int) -> str:

@@ -100,3 +100,19 @@ def test_deployments_stay_platform_wide(incident):
     result = json.loads(call_tool(list_deployments, make_context(incident), service_name=None, since=None))
     assert result["scope"] == "platform-wide"
     assert result["requested_for_customer_id"] == 101
+
+
+def test_knowledge_search_excludes_the_incident_in_the_context(incident, monkeypatch):
+    received = {}
+
+    def fake_search(customer_id, query, top_k, doc_type, exclude_incident_uid):
+        received.update(customer_id=customer_id, exclude_incident_uid=exclude_incident_uid)
+        return []
+
+    monkeypatch.setattr(agent_tools.knowledge_tools, "search_knowledge", fake_search)
+    context = InvestigationContext(customer_id=101, engine=incident.engine, incident_uid="INC-1001-20261017T085900Z")
+
+    call_tool(agent_tools.search_knowledge, context, query="supplier inactive", doc_type=None, top_k=5)
+
+    assert received == {"customer_id": 101, "exclude_incident_uid": "INC-1001-20261017T085900Z"}
+

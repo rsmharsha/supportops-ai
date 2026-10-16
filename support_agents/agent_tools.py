@@ -211,5 +211,11 @@ def search_knowledge(
         doc_type: internal_doc for documentation, past_incident for earlier incidents, or null for both.
         top_k: Number of results, between 1 and 10.
     """
-    hits = knowledge_tools.search_knowledge(ctx.context.customer_id, query, top_k=min(top_k, 10), doc_type=doc_type)
+    hits = knowledge_tools.search_knowledge(
+        ctx.context.customer_id,
+        query,
+        top_k=min(top_k, 10),
+        doc_type=doc_type,
+        exclude_incident_uid=ctx.context.incident_uid,
+    )
     return to_json(hits)

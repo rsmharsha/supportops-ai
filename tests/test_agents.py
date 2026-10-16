@@ -16,6 +16,7 @@ from support_agents.common import (
     get_customer_timezone,
     run_agent,
 )
+from support_agents.communication_agent import CustomerReply, build_communication_agent
 from support_agents.configuration_agent import ConfigurationFindings, build_configuration_agent
 from support_agents.database_agent import DatabaseFindings, build_database_agent
 from support_agents.deployment_agent import DeploymentFindings, build_deployment_agent
@@ -104,6 +105,14 @@ def test_remediation_agent_can_only_propose_allowed_actions(monkeypatch):
     assert schema["properties"]["action_type"]["enum"] == ["reactivate_supplier_mapping", "no_allowed_action"]
     alternative_schema = schema["$defs"]["AlternativeAction"]["properties"]["action_type"]
     assert alternative_schema["const"] == "map_alternative_supplier"
+
+
+def test_communication_agent_has_no_tools(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    agent = build_communication_agent()
+    assert agent.tools == []
+    assert agent.output_type is CustomerReply
+    AgentOutputSchema(CustomerReply).json_schema()
 
 
 def test_configuration_agent_can_report_a_customer_made_change():

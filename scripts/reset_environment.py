@@ -34,8 +34,11 @@ def drop_all_tables(engine: Engine) -> None:
     existing_tables.drop_all(engine)
 
 
-def reset_environment(engine: Engine) -> str:
-    """Reset MySQL, the log and the resolved incidents in Pinecone. Returns what happened to Pinecone."""
+def reset_environment(engine: Engine, clear_learned_incidents: bool = True) -> str:
+    """Reset MySQL, the log and the resolved incidents in Pinecone. Returns what happened to Pinecone.
+
+    clear_learned_incidents=False keeps earlier resolutions, so a new run can show the system learned from them.
+    """
     if engine.url.database != LAB_DATABASE_NAME:
         raise UnsafeResetError(
             f"Refusing to reset database '{engine.url.database}'. Reset only runs against '{LAB_DATABASE_NAME}'."
@@ -45,6 +48,8 @@ def reset_environment(engine: Engine) -> str:
     with Session(engine) as session:
         seed_database(session, utc_now())
     clear_application_log()
+    if not clear_learned_incidents:
+        return "kept, earlier resolutions stay searchable"
     return clear_resolved_incidents()
 
 

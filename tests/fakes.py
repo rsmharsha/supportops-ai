@@ -1,6 +1,9 @@
-"""Fake agent outputs for workflow tests, so they never call an LLM."""
+"""Fakes for tests, so they never call an LLM, OpenAI embeddings or Pinecone."""
+
+from types import SimpleNamespace
 
 from support_agents import (
+    communication_agent,
     configuration_agent,
     database_agent,
     deployment_agent,
@@ -10,6 +13,7 @@ from support_agents import (
     remediation_agent,
     triage_agent,
 )
+from support_agents.communication_agent import CustomerReply
 from support_agents.configuration_agent import ConfigurationFindings
 from support_agents.database_agent import DatabaseFindings
 from support_agents.deployment_agent import DeploymentFindings
@@ -18,6 +22,56 @@ from support_agents.log_agent import LogFindings, RunReference
 from support_agents.rca_agent import AffectedLocation, RcaResult
 from support_agents.remediation_agent import ReactivateSupplierParameters, RemediationProposal
 from support_agents.triage_agent import TriageResult
+
+
+class FakeIndex:
+    """Stands in for a Pinecone index: keeps vectors per namespace, records calls and answers queries."""
+
+    def __init__(self, vector_counts=None, matches_by_namespace=None):
+        self.vector_counts = vector_counts or {}
+        self.matches_by_namespace = matches_by_namespace or {}
+        self.vectors_by_namespace = {}
+        self.deleted_namespaces = []
+        self.upserts = []
+        self.queries = []
+
+    def describe_index_stats(self):
+        namespaces = {name: SimpleNamespace(vector_count=count) for name, count in self.vector_counts.items()}
+        return SimpleNamespace(namespaces=namespaces)
+
+    def delete(self, delete_all, namespace):
+        self.deleted_namespaces.append(namespace)
+        self.vector_counts[namespace] = 0
+        self.vectors_by_namespace[namespace] = {}
+
+    def upsert(self, vectors, namespace, show_progress):
+        self.upserts.append((namespace, vectors))
+        stored = self.vectors_by_namespace.setdefault(namespace, {})
+        stored.update({vector["id"]: vector for vector in vectors})
+        self.vector_counts[namespace] = len(stored)
+
+    def fetch(self, ids, namespace):
+        stored = self.vectors_by_namespace.get(namespace, {})
+        return SimpleNamespace(vectors={vector_id: stored[vector_id] for vector_id in ids if vector_id in stored})
+
+    def query(self, vector, top_k, namespace, filter, include_metadata):
+        self.queries.append({"namespace": namespace, "filter": filter, "top_k": top_k})
+        return SimpleNamespace(matches=self.matches_by_namespace.get(namespace, []))
+
+
+def fake_embed(texts):
+    return [[0.1, 0.2, 0.3] for _ in texts]
+
+
+GOOD_REPLY = """Dear Atlas Machinery team,
+
+A recent supplier configuration import marked Deccan Brake Systems as inactive for BRK-102, so replenishment
+planning could not create a recommendation. Thank you for confirming the change was unintended.
+
+We reactivated Deccan Brake Systems for BRK-102 and reran replenishment planning. Bengaluru DC now shows a
+recommendation of 70 units again. Pune DC was affected as well but had not shown symptoms yet, and it is fixed too.
+
+Syncora Systems Support"""
 
 
 def make_triage(**changes) -> TriageResult:
@@ -124,6 +178,7 @@ def default_outputs() -> dict:
         ),
         "rca": make_rca([(501, 1, True), (501, 2, False)]),
         "remediation": make_proposal(),
+        "communication": CustomerReply(body=GOOD_REPLY),
     }
 
 
@@ -136,4 +191,5 @@ FAKED_AGENTS = [
     (knowledge_agent, "run_knowledge_agent", "knowledge"),
     (rca_agent, "run_rca_agent", "rca"),
     (remediation_agent, "run_remediation_agent", "remediation"),
+    (communication_agent, "run_communication_agent", "communication"),
 ]

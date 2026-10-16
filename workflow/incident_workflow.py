@@ -8,8 +8,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NoReturn
 
-from agents import AgentsException
-from openai import OpenAIError
 from pydantic import BaseModel
 from sqlalchemy import Engine, func
 from sqlmodel import Session, select
@@ -35,7 +33,8 @@ from support_agents import (
     remediation_agent,
     triage_agent,
 )
-from support_agents.common import InvestigationContext, get_customer_timezone
+from app.knowledge_store import make_incident_uid
+from support_agents.common import AGENT_ERRORS, InvestigationContext, get_customer_timezone
 from support_agents.configuration_agent import ConfigurationFindings
 from support_agents.database_agent import DatabaseFindings
 from support_agents.deployment_agent import DeploymentFindings
@@ -46,7 +45,7 @@ from support_agents.remediation_agent import RemediationProposal
 from support_agents.triage_agent import TriageResult, build_case_brief
 from tools.common import ToolError
 from tools.log_tools import WarehouseLogStatus, summarize_product_skips
-from tools.remediation_tools import find_supplier_mapping
+from tools.remediation_tools import CUSTOMER_CHANGE_SOURCES, find_deactivating_change, find_supplier_mapping
 from workflow.remediation_workflow import build_verification_plan
 
 ACTIVE_STATUSES = [
@@ -55,8 +54,6 @@ ACTIVE_STATUSES = [
     IncidentStatus.REMEDIATING,
     IncidentStatus.NEEDS_MANUAL_ACTION,
 ]
-# Errors an agent run can end with. Anything else is a bug in our own code and should not be hidden.
-AGENT_ERRORS = (AgentsException, OpenAIError)
 
 
 class InvestigationError(Exception):
@@ -113,7 +110,12 @@ def investigate_ticket(
 
         state = IncidentState(ticket=ticket, incident=open_incident(session, ticket))
         report_progress(f"Opened {state.incident.incident_number} for {ticket_id}")
-        context = InvestigationContext(customer_id=ticket.customer_id, engine=engine, log_file=log_file)
+        context = InvestigationContext(
+            customer_id=ticket.customer_id,
+            engine=engine,
+            log_file=log_file,
+            incident_uid=make_incident_uid(state.incident.incident_number, state.incident.created_at),
+        )
         timezone_name = get_customer_timezone(engine, ticket.customer_id)
 
         run_triage_step(session, state, context, report_progress)
@@ -367,22 +369,28 @@ def run_remediation_step(
     except AGENT_ERRORS as error:
         mark_investigation_failed(session, state, "remediation_agent", error)
 
-    confirmation_forced = enforce_confirmation_rule(proposal, state.rca)
     state.remediation = proposal
-    details = proposal.model_dump(mode="json") | {"confirmation_forced_by_check": confirmation_forced}
-
     if proposal.action_type == "no_allowed_action":
         summary = f"No allowed action: {proposal.description}"
-        save_evidence(session, state.incident, "remediation_agent", summary, details)
+        save_evidence(session, state.incident, "remediation_agent", summary, proposal.model_dump(mode="json"))
         state.incident.status = IncidentStatus.NEEDS_MANUAL_ACTION
         session.commit()
         return
 
-    save_evidence(session, state.incident, "remediation_agent", proposal.description, details)
     try:
         product_supplier_id = check_proposed_mapping(session, state.ticket.customer_id, proposal)
     except ToolError as error:
+        proposal_details = proposal.model_dump(mode="json")
+        save_evidence(session, state.incident, "remediation_agent", proposal.description, proposal_details)
         mark_investigation_failed(session, state, "remediation_agent", error)
+
+    customer_changed_it = customer_made_the_change(session, state.ticket.customer_id, product_supplier_id)
+    confirmation_forced = enforce_confirmation_rule(proposal, state.rca, customer_changed_it)
+    details = proposal.model_dump(mode="json") | {
+        "customer_change_in_history": customer_changed_it,
+        "confirmation_forced_by_check": confirmation_forced,
+    }
+    save_evidence(session, state.incident, "remediation_agent", proposal.description, details)
     # The stored plan comes from the same expectations validation will check; the agent's own plan stays in the
     # remediation_agent evidence row.
     affected_locations = [location.model_dump() for location in state.rca.affected_locations]
@@ -392,13 +400,24 @@ def run_remediation_step(
     )
 
 
-def enforce_confirmation_rule(proposal: RemediationProposal, rca: RcaResult) -> bool:
-    """A fix that undoes the customer's own change needs their confirmation first, whatever the agent said.
+def customer_made_the_change(session: Session, customer_id: int, product_supplier_id: int) -> bool:
+    """Whether the customer switched the mapping off themselves. Read from the change history, not from an agent."""
+    deactivation = find_deactivating_change(session, customer_id, product_supplier_id)
+    return deactivation is not None and deactivation.change_source in CUSTOMER_CHANGE_SOURCES
+
+
+def enforce_confirmation_rule(proposal: RemediationProposal, rca: RcaResult, customer_changed_it: bool) -> bool:
+    """A fix that undoes the customer's own change needs their confirmation first, whatever the agents said.
 
     Returns True when the check had to switch the requirement on.
     """
-    if rca.caused_by_customer_change and not proposal.requires_customer_confirmation:
+    needs_confirmation = rca.caused_by_customer_change or customer_changed_it
+    if needs_confirmation and not proposal.requires_customer_confirmation:
         proposal.requires_customer_confirmation = True
+        proposal.customer_confirmation_question = (
+            proposal.customer_confirmation_question
+            or "Was the configuration change that deactivated this supplier mapping unintended?"
+        )
         return True
     return False
 

@@ -30,8 +30,12 @@ def search_knowledge(
     query: str,
     top_k: int = 5,
     doc_type: Literal["internal_doc", "past_incident"] | None = None,
+    exclude_incident_uid: str | None = None,
 ) -> list[KnowledgeHit]:
-    """Search internal docs and past incidents by meaning. Returns the best matches, best first."""
+    """Search internal docs and past incidents by meaning. Returns the best matches, best first.
+
+    exclude_incident_uid leaves out the incident being investigated, so it never finds itself.
+    """
     if not query.strip():
         raise ToolError("query must not be empty")
     if not 1 <= top_k <= MAX_TOP_K:
@@ -46,7 +50,11 @@ def search_knowledge(
         response = index.query(
             vector=query_vector, top_k=top_k, namespace=namespace, filter=metadata_filter, include_metadata=True
         )
-        hits.extend(make_hit(match, namespace, customer_id) for match in response.matches)
+        hits.extend(
+            make_hit(match, namespace, customer_id)
+            for match in response.matches
+            if exclude_incident_uid is None or match.metadata.get("incident_uid") != exclude_incident_uid
+        )
     hits.sort(key=lambda hit: hit.score, reverse=True)
     return hits[:top_k]
 

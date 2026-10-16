@@ -67,7 +67,8 @@ def admin_changes(engine) -> list[ConfigurationChange]:
 def test_approving_fixes_and_validates_every_location(awaiting_approval):
     outcome = approve(awaiting_approval)
 
-    assert outcome.final_status == IncidentStatus.REMEDIATING
+    # A passed validation goes straight on to the reply and resolution (M11).
+    assert outcome.final_status == IncidentStatus.RESOLVED
     assert outcome.validation.passed is True
     checks = {check.warehouse_id: check for check in outcome.validation.checks}
     assert (checks[1].expected_qty, checks[1].found_qty, checks[1].log_code) == (70, 70, "RECOMMENDATION_GENERATED")
@@ -125,6 +126,13 @@ def test_a_confirmation_flag_without_a_note_is_refused(awaiting_approval):
 
 
 def test_no_confirmation_needed_when_the_customer_did_not_cause_it(incident, fake_agents):
+    # Make the deactivation a Syncora system change, so neither the agents nor the history point at the customer.
+    with Session(incident.engine) as session:
+        deactivation = session.exec(
+            select(ConfigurationChange).where(ConfigurationChange.field_name == "is_active")
+        ).one()
+        deactivation.change_source = ChangeSource.SYSTEM
+        session.commit()
     rca = make_rca([(501, 1, True), (501, 2, False)])
     rca.caused_by_customer_change = False
     fake_agents["outputs"]["rca"] = rca

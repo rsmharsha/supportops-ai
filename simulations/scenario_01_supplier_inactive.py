@@ -1,5 +1,6 @@
 """Scenario 01: a config import deactivates the only eligible supplier for BRK-102 at Bengaluru DC."""
 
+import argparse
 import sys
 import time
 from dataclasses import dataclass
@@ -169,8 +170,8 @@ def play_scenario(session: Session, pause_seconds: float = PAUSE_SECONDS) -> Sce
     )
 
 
-def run_scenario(engine: Engine) -> ScenarioTimeline:
-    reset_environment(engine)
+def run_scenario(engine: Engine, keep_learned_incidents: bool = False) -> ScenarioTimeline:
+    reset_environment(engine, clear_learned_incidents=not keep_learned_incidents)
     with Session(engine) as session:
         return play_scenario(session)
 
@@ -194,7 +195,18 @@ def print_timeline(timeline: ScenarioTimeline) -> None:
     print(f"Log: {LOG_FILE}")
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Reset the lab and play Scenario 01.")
+    parser.add_argument(
+        "--keep-learned-incidents",
+        action="store_true",
+        help="Keep incidents resolved in earlier runs searchable, to show the system learning from them",
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
     configure_logging()
     try:
         engine = get_engine()
@@ -203,7 +215,7 @@ def main() -> int:
         return 1
 
     try:
-        timeline = run_scenario(engine)
+        timeline = run_scenario(engine, keep_learned_incidents=args.keep_learned_incidents)
     except (UnsafeResetError, ScenarioError) as error:
         print(error)
         return 1

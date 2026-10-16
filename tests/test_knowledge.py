@@ -1,5 +1,6 @@
 """Knowledge base chunking, indexing and search. Pinecone and OpenAI are replaced by fakes, so no keys are needed."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -16,45 +17,15 @@ from scripts.index_knowledge import (
     split_sections,
 )
 from simulations.seed_data import CUSTOMERS
+from tests.fakes import FakeIndex, fake_embed
 from tools import knowledge_tools
 from tools.common import ToolError
 from tools.knowledge_tools import search_knowledge
 
 
-class FakeIndex:
-    """Stands in for a Pinecone index: records calls and answers queries per namespace."""
-
-    def __init__(self, vector_counts=None, matches_by_namespace=None):
-        self.vector_counts = vector_counts or {}
-        self.matches_by_namespace = matches_by_namespace or {}
-        self.deleted_namespaces = []
-        self.upserts = []
-        self.queries = []
-
-    def describe_index_stats(self):
-        namespaces = {name: SimpleNamespace(vector_count=count) for name, count in self.vector_counts.items()}
-        return SimpleNamespace(namespaces=namespaces)
-
-    def delete(self, delete_all, namespace):
-        self.deleted_namespaces.append(namespace)
-        self.vector_counts[namespace] = 0
-
-    def upsert(self, vectors, namespace, show_progress):
-        self.upserts.append((namespace, vectors))
-        self.vector_counts[namespace] = len(vectors)
-
-    def query(self, vector, top_k, namespace, filter, include_metadata):
-        self.queries.append({"namespace": namespace, "filter": filter, "top_k": top_k})
-        return SimpleNamespace(matches=self.matches_by_namespace.get(namespace, []))
-
-
 def make_match(chunk_id, score, **metadata):
     base = {"doc_type": "internal_doc", "source": "doc.md", "title": "Title", "section": "Section", "text": "Text"}
     return SimpleNamespace(id=chunk_id, score=score, metadata={**base, **metadata})
-
-
-def fake_embed(texts):
-    return [[0.1, 0.2, 0.3] for _ in texts]
 
 
 def test_front_matter_is_read_and_removed():
@@ -224,3 +195,39 @@ def test_search_rejects_bad_input():
         search_knowledge(101, "   ")
     with pytest.raises(ToolError, match="top_k"):
         search_knowledge(101, "supplier", top_k=0)
+
+
+def test_search_never_returns_the_incident_being_investigated(monkeypatch):
+    # The earlier INC-1001 and the current one share a number but not an incident_uid.
+    earlier = make_match(
+        "INC-1001-20261016T194716Z",
+        0.93,
+        doc_type="past_incident",
+        incident_number="INC-1001",
+        incident_uid="INC-1001-20261016T194611Z",
+        customer_id=101.0,
+    )
+    current = make_match(
+        "INC-1001-20261017T090000Z",
+        0.99,
+        doc_type="past_incident",
+        incident_number="INC-1001",
+        incident_uid="INC-1001-20261017T085900Z",
+        customer_id=101.0,
+    )
+    fake_index = FakeIndex(matches_by_namespace={"resolved_incidents": [earlier, current]})
+    monkeypatch.setattr(knowledge_tools, "embed_texts", fake_embed)
+    monkeypatch.setattr(knowledge_tools, "get_knowledge_index", lambda: fake_index)
+
+    hits = search_knowledge(101, "supplier inactive", exclude_incident_uid="INC-1001-20261017T085900Z")
+
+    assert [hit.chunk_id for hit in hits] == ["INC-1001-20261016T194716Z"]
+    assert hits[0].same_customer is True
+
+
+def test_make_incident_uid_tells_repeated_numbers_apart():
+    first = knowledge_store.make_incident_uid("INC-1001", datetime(2026, 10, 16, 19, 46, 11, tzinfo=UTC))
+    second = knowledge_store.make_incident_uid("INC-1001", datetime(2026, 10, 17, 8, 59, 0, tzinfo=UTC))
+    assert first == "INC-1001-20261016T194611Z"
+    assert first != second
+

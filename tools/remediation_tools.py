@@ -8,6 +8,10 @@ from app.models.configuration import ChangeSource, ConfigurationChange, EntityTy
 from tools.common import ToolError, require_product, require_supplier
 
 
+# Change sources that mean the customer made the change themselves, rather than Syncora.
+CUSTOMER_CHANGE_SOURCES = (ChangeSource.IMPORT, ChangeSource.USER)
+
+
 class RemediationResult(BaseModel):
     changed: bool
     product_supplier_id: int
@@ -28,6 +32,24 @@ def find_supplier_mapping(session: Session, customer_id: int, product_id: int, s
     if mapping is None:
         raise ToolError(f"Supplier {supplier_id} is not mapped to product {product_id} for customer {customer_id}")
     return mapping
+
+
+def find_deactivating_change(
+    session: Session, customer_id: int, product_supplier_id: int
+) -> ConfigurationChange | None:
+    """The latest change that switched this supplier mapping off. Read-only: who changed it is a recorded fact."""
+    statement = (
+        select(ConfigurationChange)
+        .where(
+            ConfigurationChange.customer_id == customer_id,
+            ConfigurationChange.entity_type == EntityType.PRODUCT_SUPPLIER,
+            ConfigurationChange.entity_id == product_supplier_id,
+            ConfigurationChange.field_name == "is_active",
+            ConfigurationChange.new_value == "0",
+        )
+        .order_by(ConfigurationChange.changed_at.desc())
+    )
+    return session.exec(statement).first()
 
 
 def reactivate_supplier_mapping(

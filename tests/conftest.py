@@ -14,7 +14,8 @@ from app.logging_setup import PRODUCT_LOGGER_NAME, build_file_handler
 from app.models.common import utc_now
 from simulations.scenario_01_supplier_inactive import ScenarioTimeline, play_scenario
 from simulations.seed_data import seed_database
-from tests.fakes import FAKED_AGENTS, default_outputs
+from tests.fakes import FAKED_AGENTS, FakeIndex, default_outputs, fake_embed
+from workflow import resolution_workflow
 
 
 @dataclass
@@ -65,4 +66,9 @@ def fake_agents(monkeypatch):
 
     for module, function_name, name in FAKED_AGENTS:
         monkeypatch.setattr(module, function_name, make_fake(name))
-    return {"calls": calls, "outputs": outputs}
+
+    # Resolving an incident indexes it, so Pinecone and the embeddings are faked too.
+    knowledge_index = FakeIndex()
+    monkeypatch.setattr(resolution_workflow, "embed_texts", fake_embed)
+    monkeypatch.setattr(resolution_workflow, "get_knowledge_index", lambda: knowledge_index)
+    return {"calls": calls, "outputs": outputs, "index": knowledge_index}

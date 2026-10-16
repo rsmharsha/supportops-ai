@@ -42,7 +42,7 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.index_knowledge
    ```
-10. Play Scenario 01 (resets the database, then breaks replenishment for BRK-102 and opens ticket TKT-1001):
+10. Play Scenario 01 (resets the database, then breaks replenishment for BRK-102 and opens ticket TKT-1001). Add `--keep-learned-incidents` to keep incidents resolved in earlier runs searchable, so the new investigation can learn from them:
    ```bash
    uv run python -m simulations.scenario_01_supplier_inactive
    ```
@@ -50,16 +50,20 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.investigate_ticket --ticket TKT-1001
    ```
-12. Approve or reject the proposed fix. Approving applies it and validates every affected location. When the root cause was the customer's own change, approval needs their confirmation:
+12. Approve or reject the proposed fix. Approving applies it, validates every affected location, writes the customer reply, resolves the incident and adds it to the knowledge base. When the root cause was the customer's own change, approval needs their confirmation:
    ```bash
    uv run python -m scripts.decide_action --incident INC-1001 --approve --by "Your Name" --note "Fix matches the RCA" --customer-confirmed --confirmation-note "Customer confirmed the change was unintended"
    uv run python -m scripts.decide_action --incident INC-1001 --reject --by "Your Name" --note "Reason"
    ```
-13. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+13. If the reply or indexing step did not finish, complete it (also retries a failed indexing):
+   ```bash
+   uv run python -m scripts.resolve_incident --incident INC-1001
+   ```
+14. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-14. Run the tests:
+15. Run the tests:
    ```bash
    uv run pytest
    ```

@@ -22,6 +22,7 @@ from support_agents.deployment_agent import DeploymentFindings, build_deployment
 from support_agents.knowledge_agent import KnowledgeFindings, build_knowledge_agent, build_knowledge_prompt
 from support_agents.log_agent import LogFindings, build_log_agent
 from support_agents.rca_agent import RcaResult, build_rca_agent
+from support_agents.remediation_agent import RemediationProposal, build_remediation_agent
 from support_agents.triage_agent import TriageResult, build_case_brief, build_triage_agent, build_triage_prompt
 
 
@@ -93,6 +94,16 @@ def test_rca_agent_has_no_tools(monkeypatch):
     assert agent.tools == []
     assert agent.output_type is RcaResult
     AgentOutputSchema(RcaResult).json_schema()
+
+
+def test_remediation_agent_can_only_propose_allowed_actions(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    agent = build_remediation_agent()
+    assert tool_names(agent) == {"get_supplier_mappings"}
+    schema = AgentOutputSchema(RemediationProposal).json_schema()
+    assert schema["properties"]["action_type"]["enum"] == ["reactivate_supplier_mapping", "no_allowed_action"]
+    alternative_schema = schema["$defs"]["AlternativeAction"]["properties"]["action_type"]
+    assert alternative_schema["const"] == "map_alternative_supplier"
 
 
 def test_configuration_agent_can_report_a_customer_made_change():

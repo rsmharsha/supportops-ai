@@ -36,6 +36,20 @@ def print_result(state: IncidentState) -> None:
     if state.failed_steps:
         print(f"Failed steps: {', '.join(state.failed_steps)}")
 
+    proposal = state.remediation
+    print(f"\nProposed fix: {proposal.action_type}, risk {proposal.risk_level}")
+    print(f"  {proposal.description}")
+    if proposal.parameters is not None:
+        print(f"  Parameters: product {proposal.parameters.product_id}, supplier {proposal.parameters.supplier_id}")
+    if proposal.requires_customer_confirmation:
+        print(f"  Needs customer confirmation: {proposal.customer_confirmation_question}")
+    if proposal.alternative is not None:
+        print(f"  Alternative ({proposal.alternative.action_type}): {proposal.alternative.description}")
+    print("  Verification plan:")
+    for step in proposal.verification_plan:
+        print(f"    - {step}")
+    print(f"\nIncident status: {state.incident.status}")
+
 
 def main() -> int:
     args = parse_args()

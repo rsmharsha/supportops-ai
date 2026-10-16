@@ -50,11 +50,16 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.investigate_ticket --ticket TKT-1001
    ```
-12. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+12. Approve or reject the proposed fix. Approving applies it and validates every affected location. When the root cause was the customer's own change, approval needs their confirmation:
+   ```bash
+   uv run python -m scripts.decide_action --incident INC-1001 --approve --by "Your Name" --note "Fix matches the RCA" --customer-confirmed --confirmation-note "Customer confirmed the change was unintended"
+   uv run python -m scripts.decide_action --incident INC-1001 --reject --by "Your Name" --note "Reason"
+   ```
+13. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-13. Run the tests:
+14. Run the tests:
    ```bash
    uv run pytest
    ```

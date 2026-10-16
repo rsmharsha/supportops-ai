@@ -14,6 +14,7 @@ from app.logging_setup import PRODUCT_LOGGER_NAME, build_file_handler
 from app.models.common import utc_now
 from simulations.scenario_01_supplier_inactive import ScenarioTimeline, play_scenario
 from simulations.seed_data import seed_database
+from tests.fakes import FAKED_AGENTS, default_outputs
 
 
 @dataclass
@@ -45,3 +46,23 @@ def incident(tmp_path):
     product_logger.removeHandler(file_handler)
     file_handler.close()
     product_logger.setLevel(previous_level)
+
+
+@pytest.fixture
+def fake_agents(monkeypatch):
+    """Replace every agent with a fake that records its arguments. Tests change `outputs` before running."""
+    calls = {}
+    outputs = default_outputs()
+
+    def make_fake(name):
+        def fake(*args):
+            calls[name] = args
+            if isinstance(outputs[name], Exception):
+                raise outputs[name]
+            return outputs[name]
+
+        return fake
+
+    for module, function_name, name in FAKED_AGENTS:
+        monkeypatch.setattr(module, function_name, make_fake(name))
+    return {"calls": calls, "outputs": outputs}

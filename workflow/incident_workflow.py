@@ -15,7 +15,16 @@ from sqlalchemy import Engine, func
 from sqlmodel import Session, select
 
 from app.logging_setup import LOG_FILE
-from app.models.support import Incident, IncidentEvidence, IncidentStatus, SupportTicket, TicketStatus
+from app.models.support import (
+    ActionType,
+    ApprovalStatus,
+    Incident,
+    IncidentAction,
+    IncidentEvidence,
+    IncidentStatus,
+    SupportTicket,
+    TicketStatus,
+)
 from support_agents import (
     configuration_agent,
     database_agent,
@@ -23,6 +32,7 @@ from support_agents import (
     knowledge_agent,
     log_agent,
     rca_agent,
+    remediation_agent,
     triage_agent,
 )
 from support_agents.common import InvestigationContext, get_customer_timezone
@@ -32,10 +42,19 @@ from support_agents.deployment_agent import DeploymentFindings
 from support_agents.knowledge_agent import KnowledgeFindings
 from support_agents.log_agent import LogFindings
 from support_agents.rca_agent import AffectedLocation, RcaResult
+from support_agents.remediation_agent import RemediationProposal
 from support_agents.triage_agent import TriageResult, build_case_brief
+from tools.common import ToolError
 from tools.log_tools import WarehouseLogStatus, summarize_product_skips
+from tools.remediation_tools import find_supplier_mapping
+from workflow.remediation_workflow import build_verification_plan
 
-ACTIVE_STATUSES = [IncidentStatus.INVESTIGATING, IncidentStatus.AWAITING_APPROVAL, IncidentStatus.REMEDIATING]
+ACTIVE_STATUSES = [
+    IncidentStatus.INVESTIGATING,
+    IncidentStatus.AWAITING_APPROVAL,
+    IncidentStatus.REMEDIATING,
+    IncidentStatus.NEEDS_MANUAL_ACTION,
+]
 # Errors an agent run can end with. Anything else is a bug in our own code and should not be hidden.
 AGENT_ERRORS = (AgentsException, OpenAIError)
 
@@ -53,7 +72,7 @@ class ActiveIncidentError(InvestigationError):
 
 
 class InvestigationFailedError(InvestigationError):
-    """Triage or the RCA failed. The incident is kept with status INVESTIGATION_FAILED."""
+    """Triage, the RCA or the remediation proposal failed. The incident is kept as INVESTIGATION_FAILED."""
 
 
 @dataclass
@@ -71,6 +90,8 @@ class IncidentState:
     failed_steps: list[str] = field(default_factory=list)
     locations_added_by_check: list[AffectedLocation] = field(default_factory=list)
     rca_warnings: list[str] = field(default_factory=list)
+    remediation: RemediationProposal | None = None
+    remediation_action: IncidentAction | None = None
 
 
 def investigate_ticket(
@@ -79,7 +100,10 @@ def investigate_ticket(
     log_file: Path = LOG_FILE,
     report_progress: Callable[[str], None] = lambda message: None,
 ) -> IncidentState:
-    """Run the full investigation for a ticket and return what was found. The incident ends as INVESTIGATING."""
+    """Investigate a ticket and propose a fix.
+
+    The incident ends as AWAITING_APPROVAL, NEEDS_MANUAL_ACTION or, if a key step failed, INVESTIGATION_FAILED.
+    """
     # expire_on_commit=False keeps the ticket and incident readable after each commit and after the session closes.
     with Session(engine, expire_on_commit=False) as session:
         ticket = session.get(SupportTicket, ticket_id)
@@ -96,6 +120,7 @@ def investigate_ticket(
         run_investigation_steps(session, state, context, report_progress)
         run_knowledge_step(session, state, context, report_progress)
         run_rca_step(session, state, context, timezone_name, report_progress)
+        run_remediation_step(session, state, context, timezone_name, report_progress)
         return state
 
 
@@ -326,3 +351,96 @@ def add_missing_locations(
     ]
     rca.affected_locations.extend(added)
     return added
+
+
+def run_remediation_step(
+    session: Session,
+    state: IncidentState,
+    context: InvestigationContext,
+    timezone_name: str,
+    report_progress: Callable[[str], None],
+) -> None:
+    report_progress("remediation_agent")
+    case_brief = build_case_brief(state.ticket, state.triage, timezone_name)
+    try:
+        proposal = remediation_agent.run_remediation_agent(context, case_brief, state.rca, state.configuration_findings)
+    except AGENT_ERRORS as error:
+        mark_investigation_failed(session, state, "remediation_agent", error)
+
+    confirmation_forced = enforce_confirmation_rule(proposal, state.rca)
+    state.remediation = proposal
+    details = proposal.model_dump(mode="json") | {"confirmation_forced_by_check": confirmation_forced}
+
+    if proposal.action_type == "no_allowed_action":
+        summary = f"No allowed action: {proposal.description}"
+        save_evidence(session, state.incident, "remediation_agent", summary, details)
+        state.incident.status = IncidentStatus.NEEDS_MANUAL_ACTION
+        session.commit()
+        return
+
+    save_evidence(session, state.incident, "remediation_agent", proposal.description, details)
+    try:
+        product_supplier_id = check_proposed_mapping(session, state.ticket.customer_id, proposal)
+    except ToolError as error:
+        mark_investigation_failed(session, state, "remediation_agent", error)
+    # The stored plan comes from the same expectations validation will check; the agent's own plan stays in the
+    # remediation_agent evidence row.
+    affected_locations = [location.model_dump() for location in state.rca.affected_locations]
+    verification_plan = build_verification_plan(session, state.ticket.customer_id, affected_locations)
+    state.remediation_action = save_remediation_action(
+        session, state.incident, proposal, product_supplier_id, verification_plan
+    )
+
+
+def enforce_confirmation_rule(proposal: RemediationProposal, rca: RcaResult) -> bool:
+    """A fix that undoes the customer's own change needs their confirmation first, whatever the agent said.
+
+    Returns True when the check had to switch the requirement on.
+    """
+    if rca.caused_by_customer_change and not proposal.requires_customer_confirmation:
+        proposal.requires_customer_confirmation = True
+        return True
+    return False
+
+
+def check_proposed_mapping(session: Session, customer_id: int, proposal: RemediationProposal) -> int:
+    """Check the proposed fix is valid for this customer and still needed. Returns the mapping's ID."""
+    if proposal.parameters is None:
+        raise ToolError("The proposal to reactivate a supplier mapping has no parameters")
+    mapping = find_supplier_mapping(
+        session, customer_id, proposal.parameters.product_id, proposal.parameters.supplier_id
+    )
+    if mapping.is_active:
+        raise ToolError(
+            f"The mapping of supplier {mapping.supplier_id} to product {mapping.product_id} is already active, "
+            "so there is nothing to reactivate"
+        )
+    return mapping.product_supplier_id
+
+
+def save_remediation_action(
+    session: Session,
+    incident: Incident,
+    proposal: RemediationProposal,
+    product_supplier_id: int,
+    verification_plan: list[str],
+) -> IncidentAction:
+    action = IncidentAction(
+        incident_id=incident.incident_id,
+        action_type=ActionType.REMEDIATION,
+        description=proposal.description,
+        parameters={
+            "action": proposal.action_type,
+            "product_id": proposal.parameters.product_id,
+            "supplier_id": proposal.parameters.supplier_id,
+            "product_supplier_id": product_supplier_id,
+        },
+        risk_level=proposal.risk_level,
+        verification_plan=verification_plan,
+        approval_status=ApprovalStatus.PENDING,
+        requires_customer_confirmation=proposal.requires_customer_confirmation,
+    )
+    session.add(action)
+    incident.status = IncidentStatus.AWAITING_APPROVAL
+    session.commit()
+    return action

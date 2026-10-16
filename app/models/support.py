@@ -28,8 +28,11 @@ class IncidentStatus(StrEnum):
     RESOLVED = "RESOLVED"
     REOPENED = "REOPENED"
     REJECTED = "REJECTED"
-    # Triage or the RCA failed. Kept as a record; not active, so the ticket can be investigated again.
+    # Triage, the RCA or the remediation proposal failed. Kept as a record; not active, so the ticket can be
+    # investigated again.
     INVESTIGATION_FAILED = "INVESTIGATION_FAILED"
+    # The root cause cannot be fixed with an allowed automatic action, so a human now owns the incident.
+    NEEDS_MANUAL_ACTION = "NEEDS_MANUAL_ACTION"
 
 
 class ActionType(StrEnum):
@@ -137,6 +140,10 @@ class IncidentAction(SQLModel, table=True):
     decided_by: str | None = Field(default=None, max_length=100)
     decided_at: datetime | None = None
     decision_note: str | None = Field(default=None, sa_type=Text)
+    # True when the root cause was the customer's own change: approving then needs their confirmation on record.
+    requires_customer_confirmation: bool = False
+    customer_confirmed: bool | None = None
+    customer_confirmation_note: str | None = Field(default=None, sa_type=Text)
     execution_status: ExecutionStatus = Field(
         default=ExecutionStatus.NOT_STARTED, sa_type=Enum(ExecutionStatus, native_enum=False, length=20)
     )

@@ -37,6 +37,8 @@ def print_resolution(resolution: ResolutionOutcome) -> None:
 
 
 def main() -> int:
+    # Windows consoles default to a code page that cannot print the curly quotes the models often write.
+    sys.stdout.reconfigure(encoding="utf-8")
     args = parse_args()
     configure_logging()
     try:

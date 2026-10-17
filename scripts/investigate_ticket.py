@@ -52,6 +52,8 @@ def print_result(state: IncidentState) -> None:
 
 
 def main() -> int:
+    # Windows consoles default to a code page that cannot print the curly quotes the models often write.
+    sys.stdout.reconfigure(encoding="utf-8")
     args = parse_args()
     try:
         state = investigate_ticket(get_engine(), args.ticket, report_progress=lambda step: print(f"... {step}"))

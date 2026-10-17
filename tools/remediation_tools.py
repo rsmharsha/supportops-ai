@@ -7,7 +7,6 @@ from app.models.common import utc_now
 from app.models.configuration import ChangeSource, ConfigurationChange, EntityType, ProductSupplier
 from tools.common import ToolError, require_product, require_supplier
 
-
 # Change sources that mean the customer made the change themselves, rather than Syncora.
 CUSTOMER_CHANGE_SOURCES = (ChangeSource.IMPORT, ChangeSource.USER)
 
@@ -86,7 +85,6 @@ def reactivate_supplier_mapping(
         product_supplier_id=mapping.product_supplier_id,
         change_id=change.change_id,
         message=(
-            f"Reactivated supplier {supplier_id} for product {product_id} "
-            f"(configuration change {change.change_id})"
+            f"Reactivated supplier {supplier_id} for product {product_id} (configuration change {change.change_id})"
         ),
     )

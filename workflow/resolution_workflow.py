@@ -30,6 +30,8 @@ from app.models.common import utc_now
 from app.models.configuration import ChangeSource, ConfigurationChange, CustomerSettings
 from app.models.support import (
     ActionType,
+    ApprovalStatus,
+    ExecutionStatus,
     Incident,
     IncidentAction,
     IncidentEvidence,
@@ -38,12 +40,14 @@ from app.models.support import (
     SupportTicket,
     TicketStatus,
 )
-from app.services.replenishment_service import ReplenishmentCode
+from app.services.replenishment_service import ReplenishmentCode, run_replenishment
 from support_agents import communication_agent
 from support_agents.common import AGENT_ERRORS, InvestigationContext
 from support_agents.communication_agent import CustomerBrief, WarehouseOutcome
 from tools.log_tools import read_customer_entries
 from tools.remediation_tools import find_deactivating_change
+from workflow.recovery import record_interrupted_remediation, undo_unexecuted_approval
+from workflow.validation import ValidationResult, record_validation, validate_fix
 
 SIGNATURE = "Syncora Systems Support"
 INDEXING_ERRORS = (ConfigError, OpenAIError, PineconeException, VectorCountTimeoutError)
@@ -60,44 +64,83 @@ class ResolutionOutcome:
     reply: str | None = None
     reply_problems: list[str] = field(default_factory=list)
     indexing: str | None = None
+    validation: ValidationResult | None = None
+    note: str | None = None
 
 
 def resolve_incident(engine: Engine, incident_number: str, log_file: Path = LOG_FILE) -> ResolutionOutcome:
-    """Reply, resolve and index a validated incident. For a RESOLVED incident, only retry a failed indexing."""
+    """Finish a remediated incident: validate if needed, reply, resolve and index.
+
+    Also the recovery path after an interrupted run. A fix that was approved but never ran goes back to waiting for
+    a decision; a fix that ran without a recorded validation is validated now; a RESOLVED incident whose indexing
+    failed is indexed again.
+    """
     with Session(engine, expire_on_commit=False) as session:
         incident = session.exec(select(Incident).where(Incident.incident_number == incident_number)).one_or_none()
         if incident is None:
             raise ResolutionError(f"Incident {incident_number} not found")
-
         if incident.status == IncidentStatus.RESOLVED:
             return ResolutionOutcome(incident_number, incident.status, indexing=retry_indexing(session, incident))
-        ensure_ready_to_resolve(session, incident)
+        if incident.status != IncidentStatus.REMEDIATING:
+            raise ResolutionError(
+                f"{incident.incident_number} is {incident.status}; only a REMEDIATING incident is resolved"
+            )
 
-        context = InvestigationContext(customer_id=incident.customer_id, engine=engine, log_file=log_file)
         try:
-            brief = build_customer_brief(session, incident)
-        except ResolutionError as error:
-            return hand_to_human(session, incident, None, [str(error)], [])
-
-        reply, attempts = write_customer_reply(session, incident, brief, context)
-        if reply is None:
-            return hand_to_human(session, incident, brief, attempts[-1]["problems"], attempts)
-
-        details = reply_details(brief, attempts)
-        save_evidence(session, incident, "communication_agent", "Customer reply accepted", details)
-        mark_resolved(session, incident, reply)
-        indexing = index_resolved_incident(session, incident)
-        return ResolutionOutcome(incident_number, incident.status, reply=reply, indexing=indexing)
+            return finish_remediated_incident(session, engine, incident, log_file)
+        except ResolutionError:
+            raise
+        except BaseException as interruption:
+            # The fix already ran, so the incident stays REMEDIATING and this same function can finish it later.
+            record_interrupted_remediation(session, incident, interruption)
+            raise
 
 
-def ensure_ready_to_resolve(session: Session, incident: Incident) -> None:
-    if incident.status != IncidentStatus.REMEDIATING:
-        raise ResolutionError(
-            f"{incident.incident_number} is {incident.status}; only a REMEDIATING incident is resolved"
+def finish_remediated_incident(
+    session: Session, engine: Engine, incident: Incident, log_file: Path
+) -> ResolutionOutcome:
+    action = executed_fix(session, incident)
+    if action.approval_status == ApprovalStatus.APPROVED and action.execution_status == ExecutionStatus.NOT_STARTED:
+        undo_unexecuted_approval(session, incident, action, "never got to run because the run was stopped")
+        return ResolutionOutcome(
+            incident.incident_number,
+            incident.status,
+            note="The fix was approved but never ran. Nothing was changed; it is waiting for a decision again.",
         )
-    validation = latest_evidence(session, incident, "validation")
-    if validation is None or not validation.details.get("passed"):
-        raise ResolutionError(f"{incident.incident_number} has no passed validation, so it cannot be resolved")
+
+    validation = None
+    if latest_evidence(session, incident, "validation") is None:
+        validation = validate_with_a_fresh_run(session, incident, log_file)
+        if not validation.passed:
+            return ResolutionOutcome(incident.incident_number, incident.status, validation=validation)
+
+    context = InvestigationContext(customer_id=incident.customer_id, engine=engine, log_file=log_file)
+    try:
+        brief = build_customer_brief(session, incident)
+    except ResolutionError as error:
+        return hand_to_human(session, incident, None, [str(error)], [])
+
+    reply, attempts = write_customer_reply(session, incident, brief, context)
+    if reply is None:
+        return hand_to_human(session, incident, brief, attempts[-1]["problems"], attempts)
+
+    details = reply_details(brief, attempts)
+    save_evidence(session, incident, "communication_agent", "Customer reply accepted", details)
+    mark_resolved(session, incident, reply)
+    indexing = index_resolved_incident(session, incident)
+    return ResolutionOutcome(
+        incident.incident_number, incident.status, reply=reply, indexing=indexing, validation=validation
+    )
+
+
+def validate_with_a_fresh_run(session: Session, incident: Incident, log_file: Path) -> ValidationResult:
+    """The fix ran but its validation was never recorded. A new replenishment run is safe (it replaces GENERATED
+    rows), so validate that run instead of trying to recover the interrupted one."""
+    run_summary = run_replenishment(session, incident.customer_id)
+    session.commit()
+    validation = validate_fix(session, incident, run_summary.run_id, log_file)
+    record_validation(session, incident, validation)
+    return validation
 
 
 def latest_evidence(session: Session, incident: Incident, source: str) -> IncidentEvidence | None:
@@ -227,7 +270,7 @@ def check_reply(session: Session, incident: Incident, brief: CustomerBrief, body
     for internal_term in [code.value for code in ReplenishmentCode] + list(get_args(ServiceName)):
         if internal_term in body:
             problems.append(f"Contains the internal term {internal_term}")
-    if "—" in body or "–" in body:
+    if "\N{EM DASH}" in body or "\N{EN DASH}" in body:
         problems.append("Contains an em dash or en dash")
     lines = [line.strip() for line in body.strip().splitlines() if line.strip()]
     if not lines or lines[-1] != SIGNATURE:
@@ -298,9 +341,7 @@ def index_resolved_incident(session: Session, incident: Incident) -> str:
         [vector] = embed_texts([document])
         index = get_knowledge_index()
         index.upsert(
-            vectors=[
-                {"id": vector_id, "values": vector, "metadata": incident_metadata(incident, vector_id, document)}
-            ],
+            vectors=[{"id": vector_id, "values": vector, "metadata": incident_metadata(incident, vector_id, document)}],
             namespace=RESOLVED_INCIDENTS_NAMESPACE,
             show_progress=False,
         )

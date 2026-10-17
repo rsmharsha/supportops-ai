@@ -59,14 +59,28 @@ Python 3.12, uv, FastAPI, SQLModel + PyMySQL, MySQL 8 on Aiven, OpenAI Agents SD
    ```bash
    uv run python -m scripts.resolve_incident --incident INC-1001
    ```
-14. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
+14. Open the SupportOps AI dashboard (ticket list, investigation with live progress, evidence, RCA, approve or reject, validation and the customer reply). The sidebar's Demo controls reset the lab and replay Scenario 01:
+   ```bash
+   uv run python -m streamlit run dashboard/streamlit_app.py
+   ```
+15. Start the API and open the interactive docs at http://127.0.0.1:8000/docs:
    ```bash
    uv run uvicorn app.main:app --reload
    ```
-15. Run the tests:
+16. Run the tests. They use in-memory SQLite, fake agents and a fake Pinecone index, so they need no credentials and cost nothing:
    ```bash
    uv run pytest
    ```
+   The end-to-end test also runs against real MySQL when `TEST_DATABASE_URL` in `.env` points at a separate database whose name ends in `_test` (for example `supportops_test` on the same Aiven service). It rebuilds that database on every run and refuses to run against `DATABASE_URL`. Without the setting it is skipped.
+
+   One more end-to-end test uses the real OpenAI agents and the real knowledge base (it only reads Pinecone, the resolved incident goes to a fake index). It costs a few cents and the agents' wording varies, so it only runs on request:
+   ```bash
+   uv run pytest -m live
+   ```
+
+## Known limitations
+
+- The dashboard has no login. The approver is a plain name field, so anyone with access to it can approve a fix under any name. A real deployment would put it behind single sign-on and take the approver from the signed-in user.
 
 ## Status
 

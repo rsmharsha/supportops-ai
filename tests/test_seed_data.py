@@ -22,9 +22,7 @@ def rows_of_type(rows: list[SQLModel], model: type[SQLModel]) -> list:
 
 def rows_at_location(rows: list[SQLModel], model: type[SQLModel], product_id: int, warehouse_id: int) -> list:
     return [
-        row
-        for row in rows_of_type(rows, model)
-        if row.product_id == product_id and row.warehouse_id == warehouse_id
+        row for row in rows_of_type(rows, model) if row.product_id == product_id and row.warehouse_id == warehouse_id
     ]
 
 

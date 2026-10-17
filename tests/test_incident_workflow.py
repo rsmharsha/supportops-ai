@@ -4,6 +4,7 @@ import pytest
 from agents import MaxTurnsExceeded
 from sqlmodel import Session, select
 
+from app.knowledge_store import make_incident_uid
 from app.models.support import (
     ApprovalStatus,
     Incident,
@@ -13,7 +14,6 @@ from app.models.support import (
     SupportTicket,
     TicketStatus,
 )
-from app.knowledge_store import make_incident_uid
 from support_agents import rca_agent
 from support_agents.rca_agent import SupportingEvidence
 from support_agents.remediation_agent import ReactivateSupplierParameters
@@ -113,7 +113,7 @@ def test_knowledge_agent_gets_the_earlier_findings(incident, fake_agents):
 def test_rca_gets_every_evidence_row_with_its_id(incident, fake_agents):
     investigate(incident)
     _, case_brief, evidence_rows, missing_steps = fake_agents["calls"]["rca"]
-    assert [row.source for row in evidence_rows][0] == "triage_agent"
+    assert evidence_rows[0].source == "triage_agent"
     assert all(row.evidence_id is not None for row in evidence_rows)
     assert missing_steps == []
     prompt = rca_agent.build_rca_prompt(case_brief, evidence_rows, missing_steps)
@@ -240,8 +240,10 @@ def test_a_valid_proposal_becomes_a_pending_action(incident, fake_agents):
     assert (action.risk_level, action.requires_customer_confirmation) == ("low", True)
     assert action.verification_plan == [
         "Product 501 at warehouse 1: a GENERATED recommendation of 70 and RECOMMENDATION_GENERATED in the rerun log",
-        "Product 501 at warehouse 2: no recommendation, because stock already covers the target, "
-        "and NO_REPLENISHMENT_NEEDED in the rerun log",
+        (
+            "Product 501 at warehouse 2: no recommendation, because stock already covers the target, "
+            "and NO_REPLENISHMENT_NEEDED in the rerun log"
+        ),
     ]
     # The agent's own plan is kept in the evidence row.
     assert get_remediation_evidence(incident.engine).details["verification_plan"] == [
@@ -332,4 +334,3 @@ def test_a_forced_confirmation_gets_a_standard_question(incident, fake_agents):
     investigate(incident)
     question = get_remediation_evidence(incident.engine).details["customer_confirmation_question"]
     assert question == "Was the configuration change that deactivated this supplier mapping unintended?"
-

@@ -11,8 +11,8 @@ from sqlalchemy.exc import OperationalError
 from app.config import ConfigError
 from app.database.engine import get_engine
 from app.logging_setup import configure_logging
-from workflow.remediation_workflow import DecisionError, DecisionOutcome, decide_action
 from scripts.resolve_incident import print_resolution
+from workflow.remediation_workflow import DecisionError, DecisionOutcome, decide_action
 
 
 def parse_args() -> argparse.Namespace:

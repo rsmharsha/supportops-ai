@@ -139,7 +139,10 @@ def test_configuration_changes_point_at_product_and_supplier(incident):
 
     [change] = changes
     assert (change.entity_type, change.field_name, change.old_value, change.new_value) == (
-        EntityType.PRODUCT_SUPPLIER, "is_active", "1", "0"
+        EntityType.PRODUCT_SUPPLIER,
+        "is_active",
+        "1",
+        "0",
     )
     assert (change.product_id, change.supplier_id, change.changed_by) == (501, 8001, "atlas_supplier_config.csv")
 
@@ -153,7 +156,9 @@ def test_configuration_changes_stay_within_the_customer(incident):
 def test_customer_settings(incident):
     settings = get_customer_settings(incident.session, 101)
     assert (settings.customer_name, settings.replenishment_enabled, settings.timezone) == (
-        "Atlas Machinery", True, "Asia/Kolkata"
+        "Atlas Machinery",
+        True,
+        "Asia/Kolkata",
     )
 
 

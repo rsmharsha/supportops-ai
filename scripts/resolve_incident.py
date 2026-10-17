@@ -1,7 +1,8 @@
-"""Finish an incident whose last step did not complete, or retry a failed indexing.
+"""Finish an incident whose run did not complete ("Finish incident"), or retry a failed indexing.
 
-A REMEDIATING incident with a passed validation gets its customer reply, is resolved and indexed. A RESOLVED
-incident whose indexing failed is indexed again.
+A REMEDIATING incident is validated if that never happened, then gets its customer reply, is resolved and
+indexed. An approved fix that never ran goes back to waiting for a decision. A RESOLVED incident whose indexing
+failed is indexed again.
 """
 
 import argparse
@@ -9,6 +10,7 @@ import sys
 
 from app.config import ConfigError
 from app.database.engine import get_engine
+from app.logging_setup import configure_logging
 from workflow.resolution_workflow import ResolutionError, ResolutionOutcome, resolve_incident
 
 
@@ -20,6 +22,10 @@ def parse_args() -> argparse.Namespace:
 
 def print_resolution(resolution: ResolutionOutcome) -> None:
     print(f"{resolution.incident_number} is now {resolution.final_status}")
+    if resolution.note:
+        print(resolution.note)
+    if resolution.validation is not None:
+        print(f"Validation: {'PASS' if resolution.validation.passed else 'FAIL'} (run {resolution.validation.run_id})")
     if resolution.reply_problems:
         print("No reply was sent. Problems:")
         for problem in resolution.reply_problems:
@@ -32,6 +38,7 @@ def print_resolution(resolution: ResolutionOutcome) -> None:
 
 def main() -> int:
     args = parse_args()
+    configure_logging()
     try:
         resolution = resolve_incident(get_engine(), args.incident)
     except (ConfigError, ResolutionError) as error:

@@ -90,7 +90,8 @@ def test_the_brief_only_holds_customer_safe_facts(resolved):
         ("See evidence 4 for details.", "Contains an evidence ID"),
         ("The log said NO_ELIGIBLE_SUPPLIER.", "Contains the internal term NO_ELIGIBLE_SUPPLIER"),
         ("ReplenishmentService skipped it.", "Contains the internal term ReplenishmentService"),
-        ("It is fixed — thank you.", "Contains an em dash or en dash"),
+        ("It is fixed \N{EM DASH} thank you.", "Contains an em dash or en dash"),
+        ("It is fixed \N{EN DASH} thank you.", "Contains an em dash or en dash"),
     ],
 )
 def test_the_reply_check_catches_internal_details(resolved, bad_text, expected_problem):

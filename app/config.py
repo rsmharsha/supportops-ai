@@ -19,15 +19,26 @@ def get_required_env(name: str) -> str:
     return value
 
 
-def get_database_url() -> str:
-    database_url = get_required_env("DATABASE_URL")
+def check_mysql_url(setting_name: str, database_url: str) -> str:
     # Aiven's Service URI starts with mysql://, which makes SQLAlchemy look for the MySQLdb driver instead of PyMySQL.
     if not database_url.startswith("mysql+pymysql://"):
-        raise ConfigError("DATABASE_URL must start with mysql+pymysql:// (Aiven's Service URI starts with mysql://).")
+        raise ConfigError(
+            f"{setting_name} must start with mysql+pymysql:// (Aiven's Service URI starts with mysql://)."
+        )
     # PyMySQL rejects Aiven's ssl-mode option. SSL is configured through DB_SSL_CA_PATH instead.
     if "ssl-mode" in database_url:
-        raise ConfigError("Remove ?ssl-mode=REQUIRED from DATABASE_URL. SSL is set up through DB_SSL_CA_PATH.")
+        raise ConfigError(f"Remove ?ssl-mode=REQUIRED from {setting_name}. SSL is set up through DB_SSL_CA_PATH.")
     return database_url
+
+
+def get_database_url() -> str:
+    return check_mysql_url("DATABASE_URL", get_required_env("DATABASE_URL"))
+
+
+def get_test_database_url() -> str | None:
+    """Optional: a separate database for the end-to-end test on real MySQL. None when not set."""
+    test_database_url = os.getenv("TEST_DATABASE_URL", "").strip()
+    return check_mysql_url("TEST_DATABASE_URL", test_database_url) if test_database_url else None
 
 
 def get_ssl_ca_path() -> Path:

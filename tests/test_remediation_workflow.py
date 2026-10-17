@@ -18,7 +18,7 @@ from app.models.support import (
 from app.services import replenishment_service
 from tests.fakes import make_proposal, make_rca
 from tools.remediation_tools import find_supplier_mapping
-from workflow import remediation_workflow
+from workflow import validation
 from workflow.incident_workflow import investigate_ticket
 from workflow.remediation_workflow import DecisionError, decide_action
 
@@ -67,7 +67,7 @@ def admin_changes(engine) -> list[ConfigurationChange]:
 def test_approving_fixes_and_validates_every_location(awaiting_approval):
     outcome = approve(awaiting_approval)
 
-    # A passed validation goes straight on to the reply and resolution (M11).
+    # A passed validation goes straight on to the reply and resolution.
     assert outcome.final_status == IncidentStatus.RESOLVED
     assert outcome.validation.passed is True
     checks = {check.warehouse_id: check for check in outcome.validation.checks}
@@ -210,8 +210,26 @@ def test_a_failed_validation_reopens_the_incident(awaiting_approval):
     assert evidence.summary.startswith("FAIL: 1 of 2 locations")
 
 
+def test_a_fix_that_cannot_run_reopens_the_incident(awaiting_approval):
+    # The mapping is removed between the proposal and the approval, so the approved fix has nothing to reactivate.
+    with Session(awaiting_approval.engine) as session:
+        session.delete(find_supplier_mapping(session, 101, 501, 8001))
+        session.commit()
+
+    outcome = approve(awaiting_approval)
+
+    assert outcome.final_status == IncidentStatus.REOPENED
+    assert outcome.validation is None
+    action = remediation_action(awaiting_approval.engine)
+    assert action.approval_status == ApprovalStatus.APPROVED
+    assert action.execution_status == ExecutionStatus.FAILED
+    assert action.execution_result == "Supplier 8001 is not mapped to product 501 for customer 101"
+    assert action.executed_at is not None
+    assert admin_changes(awaiting_approval.engine) == []
+
+
 def test_validation_uses_the_services_formula():
-    assert remediation_workflow.calculate_recommended_qty is replenishment_service.calculate_recommended_qty
+    assert validation.calculate_recommended_qty is replenishment_service.calculate_recommended_qty
 
 
 def test_unknown_incident_is_rejected(awaiting_approval):

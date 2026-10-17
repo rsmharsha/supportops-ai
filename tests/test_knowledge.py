@@ -230,4 +230,3 @@ def test_make_incident_uid_tells_repeated_numbers_apart():
     second = knowledge_store.make_incident_uid("INC-1001", datetime(2026, 10, 17, 8, 59, 0, tzinfo=UTC))
     assert first == "INC-1001-20261016T194611Z"
     assert first != second
-

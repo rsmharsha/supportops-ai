@@ -17,14 +17,29 @@ from support_agents.common import (
     run_agent,
 )
 from support_agents.communication_agent import CustomerReply, build_communication_agent
-from support_agents.configuration_agent import ConfigurationFindings, build_configuration_agent
+from support_agents.configuration_agent import (
+    ConfigurationFindings,
+    build_configuration_agent,
+)
 from support_agents.database_agent import DatabaseFindings, build_database_agent
 from support_agents.deployment_agent import DeploymentFindings, build_deployment_agent
-from support_agents.knowledge_agent import KnowledgeFindings, build_knowledge_agent, build_knowledge_prompt
+from support_agents.knowledge_agent import (
+    KnowledgeFindings,
+    build_knowledge_agent,
+    build_knowledge_prompt,
+)
 from support_agents.log_agent import LogFindings, build_log_agent
 from support_agents.rca_agent import RcaResult, build_rca_agent
-from support_agents.remediation_agent import RemediationProposal, build_remediation_agent
-from support_agents.triage_agent import TriageResult, build_case_brief, build_triage_agent, build_triage_prompt
+from support_agents.remediation_agent import (
+    RemediationProposal,
+    build_remediation_agent,
+)
+from support_agents.triage_agent import (
+    TriageResult,
+    build_case_brief,
+    build_triage_agent,
+    build_triage_prompt,
+)
 
 
 def tool_names(agent) -> set[str]:

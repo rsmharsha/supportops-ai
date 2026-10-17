@@ -9,7 +9,10 @@ from support_agents import agent_tools
 from support_agents.agent_tools import (
     GENERIC_TOOL_FAILURE,
     find_product,
+    get_configuration_changes,
+    get_demand_history,
     get_replenishment_snapshot,
+    get_run_log,
     get_supplier_mappings,
     list_deployments,
     search_logs,
@@ -96,6 +99,30 @@ def test_search_logs_reads_the_context_log_file(incident):
     assert {line["fields"]["warehouse"] for line in json.loads(result)} == {"1", "2"}
 
 
+def test_get_run_log_returns_one_whole_run(incident):
+    run_id = incident.timeline.failed_run_id
+    lines = json.loads(call_tool(get_run_log, make_context(incident), run_id=run_id))
+
+    assert {line["run_id"] for line in lines} == {run_id}
+    assert (lines[0]["code"], lines[-1]["code"]) == ("RUN_STARTED", "RUN_COMPLETED")
+
+
+def test_demand_history_comes_back_oldest_month_first(incident):
+    history = json.loads(call_tool(get_demand_history, make_context(incident), product_id=501, warehouse_id=1))
+
+    periods = [point["period_start"] for point in history]
+    assert periods and periods == sorted(periods)
+
+
+def test_configuration_changes_show_the_import(incident):
+    result = call_tool(get_configuration_changes, make_context(incident), since=None, entity_type=None, limit=50)
+
+    # The seed data has an older lead time change from the same import file, so pick the deactivation.
+    [deactivation] = [change for change in json.loads(result) if change["field_name"] == "is_active"]
+    assert (deactivation["old_value"], deactivation["new_value"]) == ("1", "0")
+    assert (deactivation["change_source"], deactivation["changed_by"]) == ("IMPORT", "atlas_supplier_config.csv")
+
+
 def test_deployments_stay_platform_wide(incident):
     result = json.loads(call_tool(list_deployments, make_context(incident), service_name=None, since=None))
     assert result["scope"] == "platform-wide"
@@ -115,4 +142,3 @@ def test_knowledge_search_excludes_the_incident_in_the_context(incident, monkeyp
     call_tool(agent_tools.search_knowledge, context, query="supplier inactive", doc_type=None, top_k=5)
 
     assert received == {"customer_id": 101, "exclude_incident_uid": "INC-1001-20261017T085900Z"}
-

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, func
 from sqlmodel import Session, select
 
+from app.knowledge_store import make_incident_uid
 from app.logging_setup import LOG_FILE
 from app.models.support import (
     ActionType,
@@ -33,7 +34,6 @@ from support_agents import (
     remediation_agent,
     triage_agent,
 )
-from app.knowledge_store import make_incident_uid
 from support_agents.common import AGENT_ERRORS, InvestigationContext, get_customer_timezone
 from support_agents.configuration_agent import ConfigurationFindings
 from support_agents.database_agent import DatabaseFindings
@@ -46,7 +46,7 @@ from support_agents.triage_agent import TriageResult, build_case_brief
 from tools.common import ToolError
 from tools.log_tools import WarehouseLogStatus, summarize_product_skips
 from tools.remediation_tools import CUSTOMER_CHANGE_SOURCES, find_deactivating_change, find_supplier_mapping
-from workflow.remediation_workflow import build_verification_plan
+from workflow.validation import build_verification_plan
 
 ACTIVE_STATUSES = [
     IncidentStatus.INVESTIGATING,
@@ -109,21 +109,40 @@ def investigate_ticket(
         ensure_no_active_incident(session, ticket_id)
 
         state = IncidentState(ticket=ticket, incident=open_incident(session, ticket))
-        report_progress(f"Opened {state.incident.incident_number} for {ticket_id}")
-        context = InvestigationContext(
-            customer_id=ticket.customer_id,
-            engine=engine,
-            log_file=log_file,
-            incident_uid=make_incident_uid(state.incident.incident_number, state.incident.created_at),
-        )
-        timezone_name = get_customer_timezone(engine, ticket.customer_id)
+        try:
+            report_progress(f"Opened {state.incident.incident_number} for {ticket_id}")
+            context = InvestigationContext(
+                customer_id=ticket.customer_id,
+                engine=engine,
+                log_file=log_file,
+                incident_uid=make_incident_uid(state.incident.incident_number, state.incident.created_at),
+            )
+            timezone_name = get_customer_timezone(engine, ticket.customer_id)
 
-        run_triage_step(session, state, context, report_progress)
-        run_investigation_steps(session, state, context, report_progress)
-        run_knowledge_step(session, state, context, report_progress)
-        run_rca_step(session, state, context, timezone_name, report_progress)
-        run_remediation_step(session, state, context, timezone_name, report_progress)
+            run_triage_step(session, state, context, report_progress)
+            run_investigation_steps(session, state, context, report_progress)
+            run_knowledge_step(session, state, context, report_progress)
+            run_rca_step(session, state, context, timezone_name, report_progress)
+            run_remediation_step(session, state, context, timezone_name, report_progress)
+        except InvestigationError:
+            raise
+        except BaseException as interruption:
+            # A Streamlit stop or Ctrl+C is a BaseException, so the agent error handling never sees it. Without this
+            # the incident would stay INVESTIGATING forever and block the ticket from being investigated again.
+            record_interrupted_investigation(session, state, interruption)
+            raise
         return state
+
+
+def record_interrupted_investigation(session: Session, state: IncidentState, interruption: BaseException) -> None:
+    session.rollback()
+    if state.incident.status != IncidentStatus.INVESTIGATING:
+        return
+    summary = f"INTERRUPTED: the investigation stopped before it finished ({type(interruption).__name__})"
+    save_evidence(session, state.incident, "workflow", summary, {"interrupted": True})
+    state.incident.status = IncidentStatus.INVESTIGATION_FAILED
+    state.ticket.status = TicketStatus.OPEN
+    session.commit()
 
 
 def ensure_no_active_incident(session: Session, ticket_id: str) -> None:
@@ -167,9 +186,7 @@ def save_failure(session: Session, state: IncidentState, source: str, error: Exc
     save_evidence(session, state.incident, source, f"FAILED: {type(error).__name__}: {error}", {"failed": True})
 
 
-def mark_investigation_failed(
-    session: Session, state: IncidentState, failed_step: str, error: Exception
-) -> NoReturn:
+def mark_investigation_failed(session: Session, state: IncidentState, failed_step: str, error: Exception) -> NoReturn:
     save_failure(session, state, failed_step, error)
     state.incident.status = IncidentStatus.INVESTIGATION_FAILED
     # The ticket goes back to OPEN so it can be investigated again.

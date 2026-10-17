@@ -1,4 +1,4 @@
-"""The M6 and M7 tools wrapped for the Agents SDK.
+"""The investigation and knowledge tools wrapped for the Agents SDK.
 
 Each wrapper takes the customer from the run context, so no tool lets the model choose a customer_id,
 and returns JSON text, because the SDK would otherwise hand the model a Python repr.

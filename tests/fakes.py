@@ -20,7 +20,10 @@ from support_agents.deployment_agent import DeploymentFindings
 from support_agents.knowledge_agent import KnowledgeFindings
 from support_agents.log_agent import LogFindings, RunReference
 from support_agents.rca_agent import AffectedLocation, RcaResult
-from support_agents.remediation_agent import ReactivateSupplierParameters, RemediationProposal
+from support_agents.remediation_agent import (
+    ReactivateSupplierParameters,
+    RemediationProposal,
+)
 from support_agents.triage_agent import TriageResult
 
 

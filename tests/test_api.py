@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
+import app.models  # registers the tables on SQLModel.metadata
 from app.api.dependencies import get_session
 from app.main import app
 from app.models.common import utc_now
